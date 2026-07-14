@@ -34,5 +34,31 @@ class EwcStrategy(NoOpStrategy):
             total = total + (fisher * (parameter - reference).square()).sum()
         return total * self.weight
 
+    def augment_loss(self, loss: Any, context: Any) -> Any:
+        if context.task_index == 0 or not self.state.means:
+            return loss
+        parameters = {
+            name: parameter
+            for name, parameter in context.model.named_parameters()
+            if parameter.requires_grad
+        }
+        return loss + self.torch_penalty(parameters)
+
+    def after_task(self, context: Any) -> None:
+        estimator = context.method_data.get("fisher_estimator")
+        if estimator is None:
+            raise RuntimeError(
+                "EWC requires a Fisher estimator from the training runner"
+            )
+        self.state = estimator(context.task_name)
+
     def state_dict(self) -> dict[str, Any]:
-        return {"weight": self.weight, "means": self.state.means, "fisher": self.state.fisher}
+        return {
+            "weight": self.weight,
+            "means": self.state.means,
+            "fisher": self.state.fisher,
+        }
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        self.weight = float(state["weight"])
+        self.state = EwcState(dict(state["means"]), dict(state["fisher"]))

@@ -1,0 +1,4 @@
+name: sd_lora_comparison
+artifacts: [appendix_e]
+models: [qwen2_5_3b_instruct, llama2_7b_hf]
+settings: [setting_1, setting_2, setting_3, setting_4]

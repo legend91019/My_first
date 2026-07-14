@@ -7,7 +7,9 @@ from sfor_cl.runtime.assets import build_snapshot_lock, write_lock
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download and lock an official model snapshot")
+    parser = argparse.ArgumentParser(
+        description="Download and lock an official model snapshot"
+    )
     parser.add_argument("alias")
     parser.add_argument("--revision")
     parser.add_argument("--root", type=Path, default=Path(__file__).parent)
@@ -32,7 +34,11 @@ def main() -> int:
         resume_download=True,
     )
     lock_path = args.root / "lock.json"
-    lock_file = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.exists() else {"schema_version": 1, "assets": {}}
+    lock_file = (
+        json.loads(lock_path.read_text(encoding="utf-8"))
+        if lock_path.exists()
+        else {"schema_version": 1, "assets": {}}
+    )
     lock_file["assets"][args.alias] = build_snapshot_lock(
         destination, args.alias, repository, revision
     )

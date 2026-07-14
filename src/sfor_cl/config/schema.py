@@ -95,4 +95,3 @@ class RootConfig:
     probe: ProbeConfig = field(default_factory=ProbeConfig)
     experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
     extras: dict[str, Any] = field(default_factory=dict, compare=False)
-

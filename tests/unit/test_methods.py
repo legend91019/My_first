@@ -23,9 +23,26 @@ class MethodTest(unittest.TestCase):
             BaseSvdStrategy(feature_source="current")
 
     def test_all_paper_methods_are_registered(self) -> None:
-        for name in ("seqft", "ewc", "base_svd", "olora", "sfor", "mature_sfor", "sd_lora"):
+        for name in (
+            "seqft",
+            "ewc",
+            "base_svd",
+            "olora",
+            "sfor",
+            "mature_sfor",
+            "sd_lora",
+        ):
             with self.subTest(name=name):
                 self.assertIsNotNone(create_method(name))
+
+    def test_sfor_strategies_are_not_noop_placeholders(self) -> None:
+        sfor = create_method("sfor")
+        mature = create_method("mature_sfor")
+
+        self.assertTrue(sfor.protects_b)
+        self.assertTrue(sfor.projects_a)
+        self.assertTrue(sfor.applies_wrp)
+        self.assertTrue(mature.bounded_growth)
 
 
 if __name__ == "__main__":

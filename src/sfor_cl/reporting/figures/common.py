@@ -35,7 +35,9 @@ def _validate(rows: list[dict[str, Any]], spec: FigureSpec) -> None:
     for index, row in enumerate(rows):
         missing = spec.required_columns - set(row)
         if missing:
-            raise ValueError(f"Figure {spec.number} row {index} missing {sorted(missing)}")
+            raise ValueError(
+                f"Figure {spec.number} row {index} missing {sorted(missing)}"
+            )
 
 
 def _save(figure: Any, stem: Path) -> tuple[Path, Path]:
@@ -46,18 +48,26 @@ def _save(figure: Any, stem: Path) -> tuple[Path, Path]:
     return outputs
 
 
-def render_line(rows: list[dict[str, Any]], spec: FigureSpec, stem: Path) -> tuple[Path, Path]:
+def render_line(
+    rows: list[dict[str, Any]], spec: FigureSpec, stem: Path
+) -> tuple[Path, Path]:
     import matplotlib.pyplot as plt
 
     _validate(rows, spec)
     apply_paper_style()
     panels = sorted({str(row[spec.panel]) for row in rows}) if spec.panel else [""]
-    figure, axes = plt.subplots(1, len(panels), figsize=(4.0 * len(panels), 3.0), squeeze=False)
+    figure, axes = plt.subplots(
+        1, len(panels), figsize=(4.0 * len(panels), 3.0), squeeze=False
+    )
     for axis, panel in zip(axes[0], panels, strict=True):
-        selected = [row for row in rows if not spec.panel or str(row[spec.panel]) == panel]
+        selected = [
+            row for row in rows if not spec.panel or str(row[spec.panel]) == panel
+        ]
         for series in sorted({str(row[spec.series]) for row in selected}):
             series_rows = [row for row in selected if str(row[spec.series]) == series]
-            aggregate = aggregate_three_seeds(series_rows, (spec.x, spec.series), spec.y)
+            aggregate = aggregate_three_seeds(
+                series_rows, (spec.x, spec.series), spec.y
+            )
             x = [float(row[spec.x]) for row in aggregate]
             mean = [float(row[f"{spec.y}_mean"]) for row in aggregate]
             std = [float(row[f"{spec.y}_std"]) for row in aggregate]
@@ -74,26 +84,36 @@ def render_line(rows: list[dict[str, Any]], spec: FigureSpec, stem: Path) -> tup
     return outputs
 
 
-def render_heatmap(rows: list[dict[str, Any]], spec: FigureSpec, stem: Path) -> tuple[Path, Path]:
+def render_heatmap(
+    rows: list[dict[str, Any]], spec: FigureSpec, stem: Path
+) -> tuple[Path, Path]:
     import matplotlib.pyplot as plt
 
     _validate(rows, spec)
+    if spec.panel is None:
+        raise ValueError("heatmap figures require a panel column")
+    panel_column = spec.panel
     apply_paper_style()
     panels = sorted({str(row[spec.series]) for row in rows})
-    figure, axes = plt.subplots(1, len(panels), figsize=(3.5 * len(panels), 3.0), squeeze=False)
+    figure, axes = plt.subplots(
+        1, len(panels), figsize=(3.5 * len(panels), 3.0), squeeze=False
+    )
     for axis, panel in zip(axes[0], panels, strict=True):
         selected = [row for row in rows if str(row[spec.series]) == panel]
         x_values = sorted({float(row[spec.x]) for row in selected})
-        y_values = sorted({str(row[spec.panel]) for row in selected})
+        y_values = sorted({str(row[panel_column]) for row in selected})
         matrix = np.full((len(y_values), len(x_values)), np.nan)
-        aggregate = aggregate_three_seeds(selected, (spec.x, spec.panel), spec.y)
+        aggregate = aggregate_three_seeds(selected, (spec.x, panel_column), spec.y)
         for row in aggregate:
-            matrix[y_values.index(str(row[spec.panel])), x_values.index(float(row[spec.x]))] = row[f"{spec.y}_mean"]
+            matrix[
+                y_values.index(str(row[panel_column])),
+                x_values.index(float(row[spec.x])),
+            ] = row[f"{spec.y}_mean"]
         image = axis.imshow(matrix, aspect="auto", cmap="viridis_r")
         axis.set_xticks(range(len(x_values)), labels=x_values)
         axis.set_yticks(range(len(y_values)), labels=y_values)
         axis.set_xlabel(spec.x_label or spec.x.title())
-        axis.set_ylabel(spec.panel.replace("_", " ").title())
+        axis.set_ylabel(panel_column.replace("_", " ").title())
         axis.set_title(panel)
         figure.colorbar(image, ax=axis, label=spec.y_label or spec.y.title())
     figure.suptitle(spec.title)
@@ -102,5 +122,11 @@ def render_heatmap(rows: list[dict[str, Any]], spec: FigureSpec, stem: Path) -> 
     return outputs
 
 
-def render_spec(rows: list[dict[str, Any]], spec: FigureSpec, stem: Path) -> tuple[Path, Path]:
-    return render_heatmap(rows, spec, stem) if spec.kind == "heatmap" else render_line(rows, spec, stem)
+def render_spec(
+    rows: list[dict[str, Any]], spec: FigureSpec, stem: Path
+) -> tuple[Path, Path]:
+    return (
+        render_heatmap(rows, spec, stem)
+        if spec.kind == "heatmap"
+        else render_line(rows, spec, stem)
+    )

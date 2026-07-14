@@ -9,6 +9,8 @@ dist/
 build/
 .venv/
 .vendor/
+.tools/
+.mplconfig/
 model/weights/
 model/lock.json
 data/prepared/

@@ -1,0 +1,13 @@
+name: paper
+strict_three_seed_grid: true
+outputs: [csv, latex, pdf, png]
+figures:
+  figure_01: {recipe: framework_diagram, source: diagram}
+  figure_02: {recipe: micro_dynamics, x: optimizer_step, y: a_norm, panel: model}
+  figure_03: {recipe: classification_scale_depth, x: epochs, y: fm, kind: heatmap}
+  figure_04: {recipe: long_horizon_15, x: stage, y: aa}
+  figure_05: {recipe: long_horizon_15, x: stage, y: representation_similarity}
+  figure_06: {recipe: orthogonal_budget, x: k_layer, y: fm, panel: model}
+  figure_07: {recipe: extreme_scale_probes, x: optimizer_step, y: b_norm, model: qwen2_5_32b}
+  figure_08: {recipe: extreme_scale_probes, x: optimizer_step, y: a_norm, model: qwen2_5_1_5b}
+  figure_09: {recipe: lora_rank_ablation, x: rank, y: fm}

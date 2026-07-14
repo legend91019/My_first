@@ -12,7 +12,9 @@ def main() -> int:
     args = parser.parse_args()
     lock_path = args.root / "lock.json"
     if not lock_path.exists():
-        raise SystemExit(f"missing {lock_path}; run python model/download.py {args.alias}")
+        raise SystemExit(
+            f"missing {lock_path}; run python model/download.py {args.alias}"
+        )
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     try:
         record = lock["assets"][args.alias]

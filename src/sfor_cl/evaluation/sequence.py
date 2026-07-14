@@ -17,7 +17,11 @@ def sequence_summary(matrix: NDArray[np.floating]) -> SequenceSummary:
     if scores.ndim != 2 or scores.shape[0] != scores.shape[1] or scores.shape[0] == 0:
         raise ValueError("score matrix must be non-empty and square")
     size = scores.shape[0]
-    if any(np.isfinite(scores[row, column]) for row in range(size) for column in range(row + 1, size)):
+    if any(
+        np.isfinite(scores[row, column])
+        for row in range(size)
+        for column in range(row + 1, size)
+    ):
         raise ValueError("future task scores must be missing")
     learned = scores[np.tril_indices(size)]
     if not np.isfinite(learned).all():
@@ -26,7 +30,9 @@ def sequence_summary(matrix: NDArray[np.floating]) -> SequenceSummary:
     aa = float(np.mean(final))
     if size == 1:
         return SequenceSummary(aa, 0.0, 0.0, ())
-    bwt = float(np.mean([final[index] - scores[index, index] for index in range(size - 1)]))
+    bwt = float(
+        np.mean([final[index] - scores[index, index] for index in range(size - 1)])
+    )
     forgetting = tuple(
         float(np.max(scores[index : size - 1, index]) - final[index])
         for index in range(size - 1)

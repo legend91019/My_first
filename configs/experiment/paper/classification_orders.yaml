@@ -1,0 +1,3 @@
+name: classification_orders
+artifacts: [table_10, table_11]
+orders: [order_1, order_2, order_3, order_4, order_5]

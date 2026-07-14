@@ -1,6 +1,6 @@
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from sfor_cl.reporting.figures import render_figure
 
@@ -36,8 +36,12 @@ class PlotIntegrationTest(unittest.TestCase):
             root = Path(directory)
             for number in range(1, 10):
                 with self.subTest(figure=number):
-                    outputs = render_figure(number, synthetic_rows(), root / f"figure_{number:02d}")
-                    self.assertEqual({path.suffix for path in outputs}, {".pdf", ".png"})
+                    outputs = render_figure(
+                        number, synthetic_rows(), root / f"figure_{number:02d}"
+                    )
+                    self.assertEqual(
+                        {path.suffix for path in outputs}, {".pdf", ".png"}
+                    )
                     self.assertTrue(all(path.stat().st_size > 1000 for path in outputs))
 
 

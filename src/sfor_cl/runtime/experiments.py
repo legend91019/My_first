@@ -1,7 +1,7 @@
-from dataclasses import asdict, dataclass
-from hashlib import sha256
 import itertools
 import json
+from dataclasses import asdict, dataclass
+from hashlib import sha256
 from typing import Any
 
 PAPER_SEEDS = (42, 2026, 38)
@@ -30,7 +30,7 @@ class ExperimentCell:
         return f"{self.recipe}-{sha256(payload.encode()).hexdigest()[:12]}"
 
     def command(self) -> str:
-        values = (
+        values: tuple[str, ...] = (
             f"experiment=paper/{self.recipe}",
             f"model={self.model}",
             f"benchmark={self.benchmark}",
@@ -192,5 +192,6 @@ def expand_recipe(name: str) -> tuple[ExperimentCell, ...]:
     try:
         return recipes[normalized]
     except KeyError as exc:
-        raise KeyError(f"unknown paper recipe {name!r}; choose from {sorted(recipes)}") from exc
-
+        raise KeyError(
+            f"unknown paper recipe {name!r}; choose from {sorted(recipes)}"
+        ) from exc

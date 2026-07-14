@@ -1,7 +1,11 @@
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+
+from sfor_cl.methods.sfor import SforStrategy
+from sfor_cl.models.adapters import expand_peft_rank
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +63,9 @@ def expand_lora_pair(
     expanded_a = np.concatenate(
         (a_fp32, np.zeros((actual, a_fp32.shape[1]), dtype=np.float32)), axis=0
     )
-    event = RankEvent(rank_before, requested_delta, actual, rank_before + actual, max_rank)
+    event = RankEvent(
+        rank_before, requested_delta, actual, rank_before + actual, max_rank
+    )
     return ExpandedLoraPair(expanded_a, expanded_b, rank_before, event)
 
 
@@ -80,3 +86,87 @@ def rank_trajectory(
     for _ in range(transitions):
         ranks.append(min(max_rank, ranks[-1] + requested_delta))
     return tuple(ranks)
+
+
+class MatureSforStrategy(SforStrategy):
+    bounded_growth = True
+
+    def __init__(
+        self,
+        max_rank: int = 13,
+        expansion_step: int = 1,
+        wrp: bool = True,
+        tau: float = 0.93,
+        k_min: int = 4,
+        max_k: int = 20,
+    ) -> None:
+        super().__init__(wrp=wrp, tau=tau, k_min=k_min, max_k=max_k)
+        self.max_rank = max_rank
+        self.expansion_step = expansion_step
+        self.rank_events: list[dict[str, int | str]] = []
+        self._gradient_hooks: list[Any] = []
+
+    def before_task(self, context: Any) -> None:
+        import torch
+
+        task_index = context.task_index
+        if task_index == 0:
+            super().before_task(context)
+            return
+        collector = context.method_data.get("feature_collector")
+        if collector is not None:
+            collector.remove_hooks()
+        self._gradient_hooks.clear()
+        for layer_index, handle in enumerate(self._handles(context)):
+            before, actual, after = expand_peft_rank(
+                handle,
+                context.optimizer,
+                self.expansion_step,
+                self.max_rank,
+                seed=10_000 * task_index + layer_index,
+            )
+            historical_rank = before
+            hook = handle.b.register_hook(
+                lambda gradient, rank=historical_rank: gradient.index_fill(
+                    1, gradient.new_tensor(range(rank), dtype=torch.long), 0
+                )
+            )
+            self._gradient_hooks.append(hook)
+            handle.set_trainable(True, actual > 0)
+            self.rank_events.append(
+                {
+                    "layer": handle.name,
+                    "rank_before": before,
+                    "requested_delta": self.expansion_step,
+                    "actual_delta": actual,
+                    "rank_after": after,
+                    "max_rank": self.max_rank,
+                }
+            )
+        if collector is not None:
+            collector.attach(self._handles(context))
+
+    def after_task(self, context: Any) -> None:
+        method_data = context.method_data
+        collector = method_data.get("feature_collector")
+        if collector is not None:
+            collector.remove_hooks()
+            method_data["projectors"] = collector.projectors(
+                self.tau, self.k_min, self.max_k
+            )
+        if context.task_index == 0:
+            for handle in self._handles(context):
+                self._frozen_b[handle.name] = handle.b.detach().cpu().clone()
+            return
+        for hook in self._gradient_hooks:
+            hook.remove()
+        for handle in self._handles(context):
+            handle.set_trainable(True, False)
+
+    def state_dict(self) -> dict[str, object]:
+        return {
+            **super().state_dict(),
+            "max_rank": self.max_rank,
+            "expansion_step": self.expansion_step,
+            "rank_events": self.rank_events,
+        }

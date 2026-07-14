@@ -1,0 +1,3 @@
+name: long_horizon_15
+artifacts: [figure_04, figure_05]
+benchmark: classification_15

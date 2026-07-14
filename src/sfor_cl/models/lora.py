@@ -16,11 +16,13 @@ class LoraBlock:
 
     @property
     def rank(self) -> int:
-        return self.a.shape[0]
+        return int(self.a.shape[0])
 
     def forward_delta(self, value: NDArray[np.floating]) -> NDArray[np.float32]:
         scale = self.alpha / self.rank
-        return (self.b @ (self.a @ np.asarray(value, dtype=np.float32)) * scale).astype(np.float32)
+        return (self.b @ (self.a @ np.asarray(value, dtype=np.float32)) * scale).astype(
+            np.float32
+        )
 
 
 @dataclass(frozen=True, slots=True)

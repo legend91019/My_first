@@ -22,7 +22,7 @@ def _convert(value: Any, annotation: Any) -> Any:
 
 
 def _dataclass_from_mapping(cls: type[T], mapping: dict[str, Any]) -> T:
-    allowed = {item.name for item in fields(cls)}
+    allowed = {item.name for item in fields(cls)}  # type: ignore[arg-type]
     unknown = sorted(set(mapping) - allowed)
     if unknown:
         raise ConfigError(f"unknown config keys for {cls.__name__}: {unknown}")
@@ -47,4 +47,3 @@ def register_hydra_configs() -> None:
     except ImportError as exc:
         raise RuntimeError("Install the project dependencies to use Hydra") from exc
     ConfigStore.instance().store(name="sfor_config", node=RootConfig)
-

@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from sfor_cl.runtime.assets import (
     AssetVerificationError,
@@ -31,7 +31,9 @@ class AssetLockTest(unittest.TestCase):
     def test_secret_is_never_returned_verbatim(self) -> None:
         secret = "hf_0123456789secret"
 
-        self.assertNotIn(secret, redact_secret(f"Authorization: Bearer {secret}", secret))
+        self.assertNotIn(
+            secret, redact_secret(f"Authorization: Bearer {secret}", secret)
+        )
 
 
 if __name__ == "__main__":

@@ -6,7 +6,9 @@ from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
 
 class MetricTest(unittest.TestCase):
     def test_numeric_parser_handles_boxed_commas_signs_and_decimals(self) -> None:
-        self.assertEqual(parse_numeric_answer("Therefore \\boxed{-1,234.50}"), "-1234.5")
+        self.assertEqual(
+            parse_numeric_answer("Therefore \\boxed{-1,234.50}"), "-1234.5"
+        )
         self.assertEqual(parse_numeric_answer("work... #### 42"), "42")
         self.assertIsNone(parse_numeric_answer("no numeric answer"))
 

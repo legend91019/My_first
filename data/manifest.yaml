@@ -10,6 +10,16 @@
     "gsm8k": {"repository": "openai/gsm8k", "subset": "main", "formatter": "instruction", "metric": "numeric_exact_match"},
     "scienceqa": {"repository": "derek-thomas/ScienceQA", "formatter": "instruction", "metric": "option_accuracy"},
     "dialogsum": {"repository": "knkarthick/dialogsum", "formatter": "instruction", "metric": "rouge_l"},
-    "codealpaca": {"repository": "sahil2801/CodeAlpaca-20k", "formatter": "instruction", "metric": "rouge_l"}
+    "codealpaca": {"repository": "sahil2801/CodeAlpaca-20k", "formatter": "instruction", "metric": "rouge_l"},
+    "mnli": {"repository": "nyu-mll/glue", "subset": "mnli", "formatter": "classification", "metric": "class_accuracy"},
+    "qqp": {"repository": "nyu-mll/glue", "subset": "qqp", "formatter": "classification", "metric": "class_accuracy"},
+    "rte": {"repository": "nyu-mll/glue", "subset": "rte", "formatter": "classification", "metric": "class_accuracy"},
+    "sst2": {"repository": "nyu-mll/glue", "subset": "sst2", "formatter": "classification", "metric": "class_accuracy"},
+    "wic": {"repository": "aps/super_glue", "subset": "wic", "formatter": "classification", "metric": "class_accuracy"},
+    "cb": {"repository": "aps/super_glue", "subset": "cb", "formatter": "classification", "metric": "class_accuracy"},
+    "copa": {"repository": "aps/super_glue", "subset": "copa", "formatter": "classification", "metric": "class_accuracy"},
+    "multirc": {"repository": "aps/super_glue", "subset": "multirc", "formatter": "classification", "metric": "class_accuracy"},
+    "boolq": {"repository": "aps/super_glue", "subset": "boolq", "formatter": "classification", "metric": "class_accuracy"},
+    "imdb": {"repository": "stanfordnlp/imdb", "formatter": "classification", "metric": "class_accuracy"}
   }
 }

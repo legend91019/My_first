@@ -1,7 +1,9 @@
+from typing import Any, TypeAlias
+
 import numpy as np
 from numpy.typing import NDArray
 
-FloatArray = NDArray[np.floating]
+FloatArray: TypeAlias = NDArray[np.floating[Any]]
 
 
 def _finite_matrix(value: FloatArray, name: str) -> NDArray[np.float32]:
@@ -28,7 +30,10 @@ def null_projector(core: FloatArray) -> NDArray[np.float32]:
 def project_right(matrix: FloatArray, projector: FloatArray) -> NDArray[np.float32]:
     value = _finite_matrix(matrix, "matrix")
     projection = _finite_matrix(projector, "projector")
-    if projection.shape[0] != projection.shape[1] or value.shape[1] != projection.shape[0]:
+    if (
+        projection.shape[0] != projection.shape[1]
+        or value.shape[1] != projection.shape[0]
+    ):
         raise ValueError("matrix and projector dimensions are incompatible")
     return value @ projection
 
@@ -50,4 +55,4 @@ def energy_rank(
         return min(k_min, max_k)
     cumulative = np.cumsum(np.square(values, dtype=np.float64))
     requested = int(np.searchsorted(cumulative, tau * cumulative[-1], side="left")) + 1
-    return max(k_min, min(requested, max_k, values.size))
+    return int(max(k_min, min(requested, max_k, values.size)))

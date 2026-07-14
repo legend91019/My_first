@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -11,6 +11,8 @@ class EngineContext:
     batch_index: int = 0
     optimizer_step: int = 0
     model: Any = None
+    optimizer: Any = None
+    method_data: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +45,7 @@ class ContinualEngine:
         self.callbacks = callbacks
         self.accumulation = accumulation
         self.epochs = epochs
-        self.context = EngineContext(model=model)
+        self.context = EngineContext(model=model, optimizer=optimizer)
 
     def run(self) -> EngineContext:
         self.strategy.on_sequence_start(self.context)

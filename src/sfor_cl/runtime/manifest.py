@@ -1,9 +1,9 @@
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import platform
 import sys
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 from sfor_cl.runtime.checksums import tree_checksums
@@ -26,7 +26,10 @@ def stable_run_id(config: dict[str, Any]) -> str:
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    temporary.write_text(
+        json.dumps(value, indent=2, sort_keys=True, default=str) + "\n",
+        encoding="utf-8",
+    )
     os.replace(temporary, path)
 
 
@@ -35,7 +38,11 @@ def environment_record() -> dict[str, Any]:
     try:
         from importlib.metadata import distributions
 
-        packages = {item.metadata["Name"]: item.version for item in distributions() if item.metadata["Name"]}
+        packages = {
+            item.metadata["Name"]: item.version
+            for item in distributions()
+            if item.metadata["Name"]
+        }
     except Exception:
         packages = {}
     return {
@@ -62,7 +69,11 @@ class RunStore:
         atomic_json(self.root / "environment.json", environment_record())
         atomic_json(
             self.root / "manifest.json",
-            {"schema_version": 1, "status": "running", "config_hash": config_hash(self.config)},
+            {
+                "schema_version": 1,
+                "status": "running",
+                "config_hash": config_hash(self.config),
+            },
         )
 
     def assert_resumable(self, config: dict[str, Any]) -> None:
@@ -70,7 +81,9 @@ class RunStore:
         if manifest["config_hash"] != config_hash(config):
             raise RuntimeError("resume config does not match the original run")
 
-    def write_stage(self, stage_index: int, task_name: str, payload: dict[str, Any]) -> None:
+    def write_stage(
+        self, stage_index: int, task_name: str, payload: dict[str, Any]
+    ) -> None:
         final = self.root / "stages" / f"stage_{stage_index + 1:02d}"
         temporary = final.with_name(final.name + ".tmp")
         if temporary.exists() or final.exists():

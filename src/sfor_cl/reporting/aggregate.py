@@ -1,7 +1,7 @@
-from collections import defaultdict
-from collections.abc import Iterable
 import math
 import statistics
+from collections import defaultdict
+from collections.abc import Iterable
 from typing import Any
 
 PAPER_SEEDS = frozenset({42, 2026, 38})
@@ -23,7 +23,9 @@ def aggregate_three_seeds(
         if seeds != PAPER_SEEDS:
             missing = sorted(PAPER_SEEDS - seeds)
             extra = sorted(seeds - PAPER_SEEDS)
-            raise AggregationError(f"seed grid mismatch; missing={missing}, extra={extra}")
+            raise AggregationError(
+                f"seed grid mismatch; missing={missing}, extra={extra}"
+            )
         values = [float(row[value]) for row in group]
         if len(values) != 3 or not all(math.isfinite(item) for item in values):
             raise AggregationError(f"expected three finite {value} values for {key}")

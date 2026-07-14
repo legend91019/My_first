@@ -1,0 +1,3 @@
+name: micro_dynamics
+artifacts: [figure_02]
+probes: [a_norm, b_norm, wrp_pre_violation, wrp_post_violation]

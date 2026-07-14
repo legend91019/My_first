@@ -1,6 +1,6 @@
-from dataclasses import asdict, dataclass
 import json
 import sys
+from dataclasses import asdict, dataclass
 
 from sfor_cl.runtime.experiments import ALL_ARTIFACTS, ExperimentCell, expand_recipe
 
@@ -31,15 +31,21 @@ def run_planner(overrides: list[str], dry_run: bool, verify_only: bool) -> int:
             recipe = override.split("=", 1)[1].removeprefix("paper/")
     cells = expand_recipe(recipe)
     try:
-        report = verify_coverage(cells) if recipe == "all" else CoverageReport(
-            len(cells),
-            tuple(sorted({item for cell in cells for item in cell.artifacts})),
-            (),
+        report = (
+            verify_coverage(cells)
+            if recipe == "all"
+            else CoverageReport(
+                len(cells),
+                tuple(sorted({item for cell in cells for item in cell.artifacts})),
+                (),
+            )
         )
     except CoverageError as exc:
         print(json.dumps({"error": str(exc)}))
         return 2
-    loaded_ml = sorted(name for name in sys.modules if name in {"torch", "transformers", "peft"})
+    loaded_ml = sorted(
+        name for name in sys.modules if name in {"torch", "transformers", "peft"}
+    )
     payload = {
         **asdict(report),
         "loaded_ml_modules": loaded_ml,

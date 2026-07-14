@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 def save_torch_checkpoint(path: Path, state: dict[str, Any]) -> None:
@@ -19,4 +19,7 @@ def load_torch_checkpoint(path: Path, map_location: str = "cpu") -> dict[str, An
         import torch
     except ImportError as exc:
         raise RuntimeError("PyTorch is required for checkpoint serialization") from exc
-    return torch.load(path, map_location=map_location, weights_only=False)
+    return cast(
+        dict[str, Any],
+        torch.load(path, map_location=map_location, weights_only=False),
+    )

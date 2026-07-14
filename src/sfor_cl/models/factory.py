@@ -27,7 +27,9 @@ def load_model_and_tokenizer(
         from peft import LoraConfig, get_peft_model
         from transformers import AutoModelForCausalLM, AutoTokenizer
     except ImportError as exc:
-        raise RuntimeError("Install the ML dependencies before loading a model") from exc
+        raise RuntimeError(
+            "Install the ML dependencies before loading a model"
+        ) from exc
     tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token

@@ -1,6 +1,6 @@
+import json
 from dataclasses import asdict, dataclass
 from hashlib import sha256
-import json
 from pathlib import Path
 from typing import Any
 
@@ -78,4 +78,3 @@ def verify_snapshot_lock(root: Path, lock: dict[str, Any]) -> None:
 
 def redact_secret(text: str, secret: str | None) -> str:
     return text.replace(secret, "[REDACTED]") if secret else text
-

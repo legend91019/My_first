@@ -1,0 +1,3 @@
+name: component_ablation
+artifacts: [table_12]
+variants: [gradient_only, freeze_b, freeze_b_wrp, mature_sfor]

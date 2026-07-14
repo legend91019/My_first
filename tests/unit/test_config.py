@@ -31,9 +31,7 @@ class ConfigValidationTest(unittest.TestCase):
 
     def test_effective_batch_size_must_equal_eight_for_paper_run(self) -> None:
         config = RootConfig(
-            trainer=TrainerConfig(
-                micro_batch_size=3, gradient_accumulation_steps=2
-            )
+            trainer=TrainerConfig(micro_batch_size=3, gradient_accumulation_steps=2)
         )
 
         with self.assertRaisesRegex(ConfigError, "effective batch size"):

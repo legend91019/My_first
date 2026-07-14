@@ -38,4 +38,3 @@ def validate_config(config: RootConfig) -> None:
         errors.append("paper seed must be one of 42, 2026, 38")
     if errors:
         raise ConfigError("; ".join(errors))
-

@@ -7,7 +7,9 @@ from sfor_cl.runtime.assets import write_lock
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download and deterministically select a dataset")
+    parser = argparse.ArgumentParser(
+        description="Download and deterministically select a dataset"
+    )
     parser.add_argument("name")
     parser.add_argument("--root", type=Path, default=Path(__file__).parent)
     parser.add_argument("--train-samples", type=int, default=2000)
@@ -25,7 +27,9 @@ def main() -> int:
     dataset = load_dataset(spec["repository"], spec.get("subset"))
     train_name = "train"
     test_name = "test" if "test" in dataset else "validation"
-    train_indices = deterministic_indices(len(dataset[train_name]), args.train_samples, 42)
+    train_indices = deterministic_indices(
+        len(dataset[train_name]), args.train_samples, 42
+    )
     test_indices = deterministic_indices(len(dataset[test_name]), args.test_samples, 42)
     selected = {
         "train": dataset[train_name].select(train_indices),
@@ -35,11 +39,17 @@ def main() -> int:
     for split, rows in selected.items():
         rows.save_to_disk(destination / split)
     lock_path = args.root / "lock.json"
-    lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.exists() else {"schema_version": 1, "assets": {}}
+    lock = (
+        json.loads(lock_path.read_text(encoding="utf-8"))
+        if lock_path.exists()
+        else {"schema_version": 1, "assets": {}}
+    )
     lock["assets"][args.name] = {
         "repository": spec["repository"],
         "subset": spec.get("subset"),
-        "fingerprints": {name: dataset[name]._fingerprint for name in (train_name, test_name)},
+        "fingerprints": {
+            name: dataset[name]._fingerprint for name in (train_name, test_name)
+        },
         "row_counts": {"train": len(selected["train"]), "test": len(selected["test"])},
         "selected_indices": {"train": train_indices, "test": test_indices},
         "split_seed": 42,

@@ -22,7 +22,11 @@ class ExperimentRegistryTest(unittest.TestCase):
         cells = expand_recipe("all")
 
         self.assertEqual(len({cell.cell_id for cell in cells}), len(cells))
-        self.assertTrue(all(cell.command().startswith("python -m sfor_cl.cli run") for cell in cells))
+        self.assertTrue(
+            all(
+                cell.command().startswith("python -m sfor_cl.cli run") for cell in cells
+            )
+        )
 
     def test_missing_artifact_is_reported(self) -> None:
         cells = tuple(

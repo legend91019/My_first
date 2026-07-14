@@ -1,0 +1,3 @@
+name: classification_scale_depth
+artifacts: [table_01, table_03, table_04, table_05, table_06, figure_03]
+axes: {models: [llama2_7b_hf, qwen2_5_3b_instruct], epochs: [1, 3, 5]}

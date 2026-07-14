@@ -1,6 +1,6 @@
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
 
@@ -17,8 +17,12 @@ class TinySequenceArtifactTest(unittest.TestCase):
             store.finalize()
 
             self.assertTrue((store.root / "manifest.json").is_file())
-            self.assertTrue((store.root / "stages" / "stage_01" / "stage.json").is_file())
-            self.assertTrue((store.root / "stages" / "stage_02" / "stage.json").is_file())
+            self.assertTrue(
+                (store.root / "stages" / "stage_01" / "stage.json").is_file()
+            )
+            self.assertTrue(
+                (store.root / "stages" / "stage_02" / "stage.json").is_file()
+            )
             self.assertTrue((store.root / "checksums.json").is_file())
             store.assert_resumable(config)
             with self.assertRaisesRegex(RuntimeError, "config"):

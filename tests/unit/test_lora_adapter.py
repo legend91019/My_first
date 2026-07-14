@@ -26,8 +26,16 @@ class LoraAdapterTest(unittest.TestCase):
         self.assertEqual(adapter.trainable_blocks, (False, True))
 
     def test_new_block_penalty_is_zero_when_a_rows_are_orthogonal(self) -> None:
-        historical = LoraBlock(np.array([[1.0, 0.0]], dtype=np.float32), np.ones((2, 1), dtype=np.float32), 1.0)
-        current = LoraBlock(np.array([[0.0, 1.0]], dtype=np.float32), np.ones((2, 1), dtype=np.float32), 1.0)
+        historical = LoraBlock(
+            np.array([[1.0, 0.0]], dtype=np.float32),
+            np.ones((2, 1), dtype=np.float32),
+            1.0,
+        )
+        current = LoraBlock(
+            np.array([[0.0, 1.0]], dtype=np.float32),
+            np.ones((2, 1), dtype=np.float32),
+            1.0,
+        )
 
         adapter = CumulativeLora((historical, current), trainable_index=1)
 

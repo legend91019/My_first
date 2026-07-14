@@ -16,4 +16,3 @@ def deterministic_split(
     test_set = set(test)
     train = tuple(index for index in range(length) if index not in test_set)
     return train, test
-
