@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "split_seed": 42,
+  "datasets": {
+    "ag_news": {"repository": "ag_news", "formatter": "classification", "metric": "class_accuracy"},
+    "amazon_polarity": {"repository": "amazon_polarity", "formatter": "classification", "metric": "class_accuracy"},
+    "yelp_polarity": {"repository": "yelp_polarity", "formatter": "classification", "metric": "class_accuracy"},
+    "dbpedia_14": {"repository": "dbpedia_14", "formatter": "classification", "metric": "class_accuracy"},
+    "yahoo_answers_topics": {"repository": "yahoo_answers_topics", "formatter": "classification", "metric": "class_accuracy"},
+    "gsm8k": {"repository": "openai/gsm8k", "subset": "main", "formatter": "instruction", "metric": "numeric_exact_match"},
+    "scienceqa": {"repository": "derek-thomas/ScienceQA", "formatter": "instruction", "metric": "option_accuracy"},
+    "dialogsum": {"repository": "knkarthick/dialogsum", "formatter": "instruction", "metric": "rouge_l"},
+    "codealpaca": {"repository": "sahil2801/CodeAlpaca-20k", "formatter": "instruction", "metric": "rouge_l"}
+  }
+}

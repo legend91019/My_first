@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "models": {
+    "llama2_7b_hf": {"repository": "meta-llama/Llama-2-7b-hf", "architecture": "LlamaForCausalLM", "hidden_size": 4096, "num_hidden_layers": 32},
+    "qwen2_5_1_5b": {"repository": "Qwen/Qwen2.5-1.5B", "architecture": "Qwen2ForCausalLM", "hidden_size": 1536, "num_hidden_layers": 28},
+    "qwen2_5_3b_instruct": {"repository": "Qwen/Qwen2.5-3B-Instruct", "architecture": "Qwen2ForCausalLM", "hidden_size": 2048, "num_hidden_layers": 36},
+    "qwen2_5_32b": {"repository": "Qwen/Qwen2.5-32B", "architecture": "Qwen2ForCausalLM", "hidden_size": 5120, "num_hidden_layers": 64}
+  }
+}
