@@ -73,6 +73,7 @@ class OptimizerStepTest(unittest.TestCase):
             loss=lambda task, batch: FakeLoss(events),
             save_stage=lambda context: events.append("save_stage"),
             evaluate_stage=lambda context: events.append("evaluate_stage"),
+            probe_step=lambda context: events.append("probe_step"),
         )
         engine = ContinualEngine(
             tasks=("task",),
@@ -88,6 +89,7 @@ class OptimizerStepTest(unittest.TestCase):
 
         self.assertEqual(events.count("optimizer_step"), 3)
         self.assertEqual(events.count("after_optimizer_step"), 3)
+        self.assertEqual(events.count("probe_step"), 3)
         for index, event in enumerate(events):
             if event == "optimizer_step":
                 self.assertEqual(events[index - 1], "before_optimizer_step")

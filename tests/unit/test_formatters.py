@@ -19,6 +19,27 @@ class FormatterTest(unittest.TestCase):
 
         self.assertEqual(example.target, "work #### 2")
 
+    def test_pair_classification_tasks_include_both_inputs(self) -> None:
+        rows = {
+            "mnli": {"premise": "p", "hypothesis": "h", "label": 1},
+            "qqp": {"question1": "q1", "question2": "q2", "label": 0},
+            "rte": {"sentence1": "s1", "sentence2": "s2", "label": 1},
+            "wic": {"word": "w", "sentence1": "s1", "sentence2": "s2", "label": 0},
+            "cb": {"premise": "p", "hypothesis": "h", "label": 2},
+            "boolq": {"passage": "p", "question": "q", "label": 1},
+        }
+
+        for task, row in rows.items():
+            with self.subTest(task=task):
+                example = format_task(task, row)
+                self.assertTrue(
+                    all(
+                        value in example.prompt
+                        for value in row.values()
+                        if isinstance(value, str)
+                    )
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

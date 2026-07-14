@@ -16,3 +16,16 @@ def deterministic_split(
     test_set = set(test)
     train = tuple(index for index in range(length) if index not in test_set)
     return train, test
+
+
+def select_train_test_indices(
+    length: int, train_count: int, test_count: int, seed: int = 42
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    if train_count + test_count > length:
+        raise ValueError("requested train and test samples exceed dataset length")
+    test = deterministic_indices(length, test_count, seed)
+    test_set = set(test)
+    train_pool = tuple(index for index in range(length) if index not in test_set)
+    selected_positions = deterministic_indices(len(train_pool), train_count, seed)
+    train = tuple(sorted(train_pool[position] for position in selected_positions))
+    return train, test

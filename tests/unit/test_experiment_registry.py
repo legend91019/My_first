@@ -1,5 +1,6 @@
 import unittest
 
+from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.experiments import ALL_ARTIFACTS, PAPER_SEEDS, expand_recipe
 from sfor_cl.runtime.planner import CoverageError, verify_coverage
 
@@ -35,6 +36,24 @@ class ExperimentRegistryTest(unittest.TestCase):
 
         with self.assertRaisesRegex(CoverageError, "figure_09"):
             verify_coverage(cells)
+
+    def test_every_trainable_cell_composes_to_a_valid_config(self) -> None:
+        for cell in expand_recipe("all"):
+            if cell.seed is None:
+                continue
+            overrides = [
+                f"experiment=paper/{cell.recipe}",
+                f"model={cell.model}",
+                f"benchmark={cell.benchmark}",
+                f"method={cell.method}",
+                f"trainer.epochs={cell.epochs}",
+                f"method.rank={cell.rank}",
+                f"benchmark.order={cell.order}",
+                f"experiment.variant={cell.variant}",
+                f"seed={cell.seed}",
+            ]
+            with self.subTest(cell=cell.cell_id):
+                compose_paper_config(overrides)
 
 
 if __name__ == "__main__":

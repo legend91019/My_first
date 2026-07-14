@@ -24,7 +24,7 @@ full experiments.
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,quantization]"
 ```
 
 No model or dataset is downloaded during training. Prepare explicit assets:
@@ -56,9 +56,9 @@ python -m sfor_cl.cli reproduce experiment=paper/all --verify-only
 python -m sfor_cl.cli reproduce experiment=paper/all --dry-run > run_plan.json
 ```
 
-The current registry expands to 559 auditable run cells. Run a prepared cell
-by removing `--dry-run`. Every real run writes to `runs/<run_id>/` and refuses
-an incompatible resume.
+The registry expands into auditable run cells directly from paper axes. Run a
+prepared cell by removing `--dry-run`. Every real run writes to
+`runs/<run_id>/` and refuses an incompatible resume.
 
 ## Plotting
 
@@ -88,4 +88,3 @@ claims. The non-GPU suite verifies structure, formulas, invariants, plotting,
 and dry-run coverage. Numerical paper values require running the declared GPU
 grid and are not claimed merely because these checks pass. See
 [docs/reproduction.md](docs/reproduction.md).
-

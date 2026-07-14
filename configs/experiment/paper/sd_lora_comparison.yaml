@@ -1,4 +1,8 @@
 name: sd_lora_comparison
 artifacts: [appendix_e]
 models: [qwen2_5_3b_instruct, llama2_7b_hf]
-settings: [setting_1, setting_2, setting_3, setting_4]
+settings:
+  setting_1: {benchmark: classification_5, epochs: 1}
+  setting_2: {benchmark: classification_5, epochs: 3}
+  setting_3: {benchmark: trace, epochs: 1}
+  setting_4: {benchmark: trace, epochs: 3}

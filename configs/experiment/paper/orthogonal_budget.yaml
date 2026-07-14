@@ -1,3 +1,4 @@
 name: orthogonal_budget
 artifacts: [figure_06]
-variants: [k_4, k_8, k_12, adaptive]
+orders: [forward, reverse]
+budgets: [2, 5, 10, 15, 20]

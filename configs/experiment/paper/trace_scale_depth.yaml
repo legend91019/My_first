@@ -1,3 +1,3 @@
 name: trace_scale_depth
 artifacts: [table_02, table_07, table_08, table_09]
-axes: {models: [llama2_7b_hf, qwen2_5_3b_instruct], epochs: [1, 3, 5]}
+axes: {models: [llama2_7b_hf, qwen2_5_3b_instruct], epochs: [1, 3]}

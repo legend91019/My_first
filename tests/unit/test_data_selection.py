@@ -1,6 +1,10 @@
 import unittest
 
-from sfor_cl.data.prepare import deterministic_indices, deterministic_split
+from sfor_cl.data.prepare import (
+    deterministic_indices,
+    deterministic_split,
+    select_train_test_indices,
+)
 
 
 class DataSelectionTest(unittest.TestCase):
@@ -21,6 +25,12 @@ class DataSelectionTest(unittest.TestCase):
 
         self.assertFalse(set(train) & set(test))
         self.assertEqual(set(train) | set(test), set(range(25)))
+
+    def test_train_only_dataset_selection_is_disjoint_and_bounded(self) -> None:
+        train, test = select_train_test_indices(100, 20, 10, seed=42)
+
+        self.assertEqual((len(train), len(test)), (20, 10))
+        self.assertFalse(set(train) & set(test))
 
 
 if __name__ == "__main__":

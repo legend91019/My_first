@@ -76,5 +76,26 @@ def verify_snapshot_lock(root: Path, lock: dict[str, Any]) -> None:
         raise AssetVerificationError("; ".join(failures))
 
 
+def verify_model_metadata(root: Path, specification: dict[str, Any]) -> None:
+    config_path = root / "config.json"
+    if not config_path.is_file():
+        raise AssetVerificationError("missing model config.json")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    failures: list[str] = []
+    if specification["architecture"] not in config.get("architectures", []):
+        failures.append("architecture mismatch")
+    for field in ("hidden_size", "num_hidden_layers"):
+        if config.get(field) != specification[field]:
+            expected = specification[field]
+            actual = config.get(field)
+            failures.append(f"{field} mismatch: expected {expected}, got {actual}")
+    if not any(
+        (root / name).is_file() for name in ("tokenizer.json", "tokenizer.model")
+    ):
+        failures.append("missing tokenizer.json or tokenizer.model")
+    if failures:
+        raise AssetVerificationError("; ".join(failures))
+
+
 def redact_secret(text: str, secret: str | None) -> str:
     return text.replace(secret, "[REDACTED]") if secret else text

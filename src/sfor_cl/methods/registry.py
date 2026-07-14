@@ -28,6 +28,7 @@ def create_method(name: str, config: Any | None = None) -> Any:
                 tau=config.tau,
                 k_min=config.k_min,
                 max_k=config.max_k,
+                freeze_b=config.freeze_b,
             )
         if name == "mature_sfor":
             return MatureSforStrategy(

@@ -18,13 +18,15 @@ def synthetic_rows() -> list[dict[str, object]]:
                         "optimizer_step": x,
                         "epochs": x,
                         "stage": x,
-                        "rank": 4 * x,
+                        "rank": (8, 64, 128)[method_index],
                         "k_layer": 4 * x,
                         "a_norm": 1.0 + seed_index + method_index + x,
                         "b_norm": 2.0 + seed_index + method_index + x,
                         "aa": 0.5 + 0.01 * x + 0.001 * seed_index,
                         "fm": 0.2 - 0.01 * x + 0.001 * method_index,
                         "representation_similarity": 0.9 - 0.02 * x,
+                        "bwt": -0.1 + 0.01 * x,
+                        "order": "order_1" if x % 2 else "order_3",
                     }
                 )
     return rows

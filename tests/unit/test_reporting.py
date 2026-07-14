@@ -1,6 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from sfor_cl.reporting.aggregate import AggregationError, aggregate_three_seeds
+from sfor_cl.reporting.load import load_runs
 
 
 class ReportingTest(unittest.TestCase):
@@ -25,6 +29,37 @@ class ReportingTest(unittest.TestCase):
 
         with self.assertRaisesRegex(AggregationError, "2026"):
             aggregate_three_seeds(rows, group_by=("method",), value="aa")
+
+    def test_run_loader_flattens_config_axes_for_plotting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "run"
+            (run / "metrics").mkdir(parents=True)
+            (run / "manifest.json").write_text(
+                json.dumps({"status": "complete"}), encoding="utf-8"
+            )
+            (run / "resolved_config.yaml").write_text(
+                json.dumps(
+                    {
+                        "seed": 42,
+                        "model": {"alias": "llama2_7b_hf"},
+                        "method": {"name": "sfor", "rank": 8, "max_k": 20},
+                        "benchmark": {"name": "trace", "order": "order_1"},
+                        "trainer": {"epochs": 1},
+                        "experiment": {"variant": "k_20"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (run / "metrics" / "summary.json").write_text(
+                json.dumps({"aa": 0.5, "bwt": 0.1}), encoding="utf-8"
+            )
+
+            row = load_runs(Path(directory))[0]
+
+            self.assertEqual(row["model"], "llama2_7b_hf")
+            self.assertEqual(row["method"], "sfor")
+            self.assertEqual(row["order"], "order_1")
+            self.assertEqual(row["k_layer"], 20)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,3 @@
 name: component_ablation
 artifacts: [table_12]
-variants: [gradient_only, freeze_b, freeze_b_wrp, mature_sfor]
+variants: [v0_base_svd, v1_frozen_b, v2_wrp_no_scheduler, v3_full_sfor]

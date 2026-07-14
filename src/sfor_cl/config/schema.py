@@ -7,7 +7,7 @@ class ModelConfig:
     alias: str = "llama2_7b_hf"
     local_root: str = "model/weights"
     revision: str | None = None
-    quantization: str = "none"
+    quantization: str = "4bit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,7 @@ class BenchmarkConfig:
         TaskConfig("yahoo_answers_topics", "class_accuracy"),
     )
     split_seed: int = 42
+    order: str = "canonical"
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,7 @@ class MethodConfig:
     max_k: int = 20
     expansion_step: int = 1
     wrp: bool = True
+    freeze_b: bool = True
     orthogonality_weight: float = 0.5
 
 
@@ -58,6 +60,7 @@ class TrainerConfig:
     epsilon: float = 1e-8
     weight_decay: float = 0.0
     precision: str = "bf16"
+    scheduler: str = "linear"
 
     @property
     def effective_batch_size(self) -> int:
@@ -80,6 +83,8 @@ class ProbeConfig:
 @dataclass(frozen=True, slots=True)
 class ExperimentConfig:
     name: str = "smoke"
+    variant: str = "default"
+    cell_id: str = ""
     paper_run: bool = True
     output_root: str = "runs"
 

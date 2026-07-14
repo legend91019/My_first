@@ -29,6 +29,12 @@ def validate_config(config: RootConfig) -> None:
         errors.append("subspace limits require 0 < k_min <= max_k")
     if config.experiment.paper_run and config.trainer.effective_batch_size != 8:
         errors.append("paper effective batch size must equal 8")
+    if config.trainer.scheduler not in {"linear", "constant"}:
+        errors.append("scheduler must be linear or constant")
+    if config.benchmark.order not in {"canonical", "order_1", "order_2", "order_3"}:
+        errors.append("benchmark order must be canonical or order_1..order_3")
+    if config.model.quantization not in {"none", "4bit", "8bit"}:
+        errors.append("model quantization must be none, 4bit, or 8bit")
     for task in config.benchmark.tasks:
         if task.metric not in REGISTERED_METRICS:
             errors.append(f"unregistered metric {task.metric!r} for {task.name}")

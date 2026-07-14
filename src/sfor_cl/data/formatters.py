@@ -23,6 +23,19 @@ def classification(row: dict[str, Any]) -> FormattedExample:
     )
 
 
+def _classification_parts(
+    row: dict[str, Any], fields: tuple[str, ...]
+) -> FormattedExample:
+    parts = [f"{name}: {row[name]}" for name in fields if name in row]
+    if len(parts) != len(fields):
+        missing = sorted(set(fields) - set(row))
+        raise KeyError(f"classification example is missing fields: {missing}")
+    return FormattedExample(
+        "Classify the following example:\n" + "\n".join(parts) + "\nLabel:",
+        str(row["label"]),
+    )
+
+
 def instruction(row: dict[str, Any]) -> FormattedExample:
     prompt = _field(row, "instruction", "question", "dialogue", "article")
     context = str(row.get("input", "")).strip()
@@ -68,4 +81,22 @@ def format_task(task: str, row: dict[str, Any]) -> FormattedExample:
         )
     if task == "codealpaca":
         return instruction(row)
+    task_fields = {
+        "mnli": ("premise", "hypothesis"),
+        "qqp": ("question1", "question2"),
+        "rte": ("sentence1", "sentence2"),
+        "sst2": ("sentence",),
+        "wic": ("word", "sentence1", "sentence2"),
+        "cb": ("premise", "hypothesis"),
+        "copa": ("premise", "question", "choice1", "choice2"),
+        "multirc": ("paragraph", "question", "answer"),
+        "boolq": ("passage", "question"),
+        "yahoo_answers_topics": (
+            "question_title",
+            "question_content",
+            "best_answer",
+        ),
+    }
+    if task in task_fields:
+        return _classification_parts(row, task_fields[task])
     return classification(row)

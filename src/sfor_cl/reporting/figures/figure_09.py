@@ -5,12 +5,13 @@ from sfor_cl.reporting.figures.common import FigureSpec, render_spec
 
 SPEC = FigureSpec(
     9,
-    "LoRA rank ablation",
+    "Rank expansion and basis inflation",
     "lora_rank_ablation",
-    "rank",
-    "fm",
-    x_label="Initial LoRA rank",
-    y_label="Forgetting",
+    "optimizer_step",
+    "b_norm",
+    series="rank",
+    x_label="Optimizer step",
+    y_label="LoRA B Frobenius norm",
 )
 REQUIRED_COLUMNS = SPEC.required_columns
 

@@ -20,3 +20,11 @@ def build_linear_scheduler(
     except ImportError as exc:
         raise RuntimeError("Transformers is required to build the scheduler") from exc
     return get_linear_schedule_with_warmup(optimizer, warmup_steps, total_steps)
+
+
+class ConstantScheduler:
+    def step(self) -> None:
+        pass
+
+    def state_dict(self) -> dict[str, str]:
+        return {"type": "constant"}

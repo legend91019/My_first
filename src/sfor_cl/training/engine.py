@@ -21,6 +21,7 @@ class EngineCallbacks:
     loss: Callable[[str, Any], Any]
     save_stage: Callable[[EngineContext], None]
     evaluate_stage: Callable[[EngineContext], None]
+    probe_step: Callable[[EngineContext], None] | None = None
 
 
 class ContinualEngine:
@@ -70,6 +71,8 @@ class ContinualEngine:
                     self.strategy.after_optimizer_step(self.context)
                     self.scheduler.step()
                     self.context.optimizer_step += 1
+                    if self.callbacks.probe_step is not None:
+                        self.callbacks.probe_step(self.context)
                     self.optimizer.zero_grad()
             self.strategy.after_task(self.context)
             self.callbacks.save_stage(self.context)

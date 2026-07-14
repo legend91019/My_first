@@ -41,14 +41,21 @@ class SforStrategy:
     bounded_growth = False
 
     def __init__(
-        self, wrp: bool = True, tau: float = 0.93, k_min: int = 4, max_k: int = 20
+        self,
+        wrp: bool = True,
+        tau: float = 0.93,
+        k_min: int = 4,
+        max_k: int = 20,
+        freeze_b: bool = True,
     ) -> None:
         self.wrp = wrp
         self.tau = tau
         self.k_min = k_min
         self.max_k = max_k
+        self.freeze_b = freeze_b
         self._a_before: dict[str, Any] = {}
         self._frozen_b: dict[str, Any] = {}
+        self.last_wrp_violations: dict[str, tuple[float, float]] = {}
 
     def _handles(self, context: Any) -> list[Any]:
         model = getattr(context, "model", None)
@@ -74,7 +81,7 @@ class SforStrategy:
         if collector is not None:
             collector.attach(handles)
         for handle in handles:
-            handle.set_trainable(True, task_index == 0)
+            handle.set_trainable(True, task_index == 0 or not self.freeze_b)
 
     def augment_loss(self, loss: Any, context: Any) -> Any:
         del context
@@ -82,6 +89,8 @@ class SforStrategy:
 
     def project_gradients(self, context: Any) -> None:
         if context.task_index == 0:
+            return
+        if not self.freeze_b:
             return
         for handle in self._handles(context):
             if handle.a.grad is None:
@@ -108,8 +117,22 @@ class SforStrategy:
                 before = self._a_before[handle.name]
                 projector = self._projector(context, handle.name, handle.a)
                 raw = handle.a.detach().float()
+                blocked = (
+                    torch.eye(
+                        projector.shape[0],
+                        device=projector.device,
+                        dtype=projector.dtype,
+                    )
+                    - projector
+                )
+                pre_violation = torch.linalg.vector_norm((raw - before) @ blocked)
                 safe = before + (raw - before) @ projector
+                post_violation = torch.linalg.vector_norm((safe - before) @ blocked)
                 handle.a.copy_(safe.to(handle.a.dtype))
+                self.last_wrp_violations[handle.name] = (
+                    float(pre_violation.item()),
+                    float(post_violation.item()),
+                )
 
     def after_task(self, context: Any) -> None:
         task_index = context.task_index
@@ -132,6 +155,7 @@ class SforStrategy:
             "tau": self.tau,
             "k_min": self.k_min,
             "max_k": self.max_k,
+            "freeze_b": self.freeze_b,
             "frozen_b": self._frozen_b,
         }
 
@@ -140,4 +164,5 @@ class SforStrategy:
         self.tau = float(state.get("tau", self.tau))
         self.k_min = int(state.get("k_min", self.k_min))
         self.max_k = int(state.get("max_k", self.max_k))
+        self.freeze_b = bool(state.get("freeze_b", self.freeze_b))
         self._frozen_b = dict(state.get("frozen_b", {}))

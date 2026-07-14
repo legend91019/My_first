@@ -1,5 +1,4 @@
 alias: llama2_7b_hf
 local_root: model/weights
 revision: null
-quantization: none
-
+quantization: 4bit

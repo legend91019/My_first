@@ -13,13 +13,19 @@ from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
 from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
 from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.registry import create_method
+from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
+from sfor_cl.probes.recorder import ProbeRecorder
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
 from sfor_cl.subspaces.features import HistoricalFeatureCollector
 from sfor_cl.training.checkpoint import save_torch_checkpoint
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks
 from sfor_cl.training.optimizer import build_adamw
-from sfor_cl.training.scheduler import build_linear_scheduler, optimizer_step_count
+from sfor_cl.training.scheduler import (
+    ConstantScheduler,
+    build_linear_scheduler,
+    optimizer_step_count,
+)
 
 
 def preflight_assets(config: RootConfig) -> None:
@@ -124,7 +130,7 @@ def _load_splits(
 
 
 def _model_input_device(model: Any) -> Any:
-    return next(parameter.device for parameter in model.parameters())
+    return model.get_input_embeddings().weight.device
 
 
 def _score_predictions(
@@ -213,7 +219,7 @@ def run_experiment(config: RootConfig) -> int:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(config.seed)
     model, tokenizer = load_model_and_tokenizer(config.model, config.method)
-    if torch.cuda.is_available():
+    if torch.cuda.is_available() and not hasattr(model, "hf_device_map"):
         model.to("cuda")
     train_loaders, test_rows = _load_splits(config, tokenizer)
     strategy: Any = create_method(config.method.name, config.method)
@@ -229,7 +235,11 @@ def run_experiment(config: RootConfig) -> int:
         )
         for loader in train_loaders.values()
     )
-    scheduler = build_linear_scheduler(optimizer, total_steps)
+    scheduler = (
+        build_linear_scheduler(optimizer, total_steps)
+        if config.trainer.scheduler == "linear"
+        else ConstantScheduler()
+    )
     run_config = asdict(config)
     store = RunStore(
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
@@ -238,6 +248,7 @@ def run_experiment(config: RootConfig) -> int:
     tasks = tuple(task.name for task in config.benchmark.tasks)
     score_matrix = np.full((len(tasks), len(tasks)), np.nan, dtype=np.float64)
     task_specs = {task.name: task for task in config.benchmark.tasks}
+    probes = ProbeRecorder()
 
     def loss(task: str, batch: dict[str, Any]) -> Any:
         del task
@@ -281,11 +292,49 @@ def run_experiment(config: RootConfig) -> int:
                 records,
             )
 
+    def probe_step(context: Any) -> None:
+        handles = list(iter_peft_lora_handles(model))
+        if not handles:
+            return
+        a_norm = torch.sqrt(
+            sum(handle.a.detach().float().square().sum() for handle in handles)
+        )
+        b_norm = torch.sqrt(
+            sum(handle.b.detach().float().square().sum() for handle in handles)
+        )
+        violations = getattr(strategy, "last_wrp_violations", {})
+        probes.record(
+            task=context.task_name,
+            stage=context.task_index + 1,
+            optimizer_step=context.optimizer_step,
+            learning_rate=optimizer.param_groups[0]["lr"],
+            a_norm=float(a_norm.item()),
+            b_norm=float(b_norm.item()),
+            rank=max(int(handle.a.shape[0]) for handle in handles),
+            wrp_pre_violation=max(
+                (item[0] for item in violations.values()), default=0.0
+            ),
+            wrp_post_violation=max(
+                (item[1] for item in violations.values()), default=0.0
+            ),
+            allocated_memory=(
+                int(torch.cuda.max_memory_allocated())
+                if torch.cuda.is_available()
+                else 0
+            ),
+            reserved_memory=(
+                int(torch.cuda.max_memory_reserved())
+                if torch.cuda.is_available()
+                else 0
+            ),
+        )
+
     callbacks = EngineCallbacks(
         batches=lambda task: train_loaders[task],
         loss=loss,
         save_stage=save_stage,
         evaluate_stage=evaluate_stage,
+        probe_step=probe_step,
     )
     engine = ContinualEngine(
         tasks=tasks,
@@ -344,6 +393,7 @@ def run_experiment(config: RootConfig) -> int:
 
         engine.context.method_data["fisher_estimator"] = estimate_fisher
     engine.run()
+    probes.write(store.root / "probes" / "steps.parquet")
     write_score_matrix(
         store.root / "metrics" / "task_score_matrix.csv", tasks, score_matrix
     )

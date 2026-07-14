@@ -39,6 +39,7 @@ class ExperimentCell:
             f"method.rank={self.rank}",
             f"benchmark.order={self.order}",
             f"experiment.variant={self.variant}",
+            f"experiment.cell_id={self.cell_id}",
         )
         if self.seed is not None:
             values += (f"seed={self.seed}",)
@@ -86,6 +87,84 @@ _MAIN_METHODS = ("seqft", "ewc", "base_svd", "olora", "sfor", "mature_sfor")
 
 
 def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
+    reverse_methods = ("seqft", "ewc", "olora", "base_svd", "sfor")
+    trace_order_cells = _grid(
+        "trace_orders",
+        ("table_13",),
+        models=("llama2_7b_hf",),
+        benchmarks=("trace",),
+        methods=("sfor",),
+        orders=("order_1", "order_2", "order_3"),
+    ) + tuple(
+        cell
+        for method, artifact in zip(
+            reverse_methods,
+            ("table_15", "table_16", "table_17", "table_18", "table_19"),
+            strict=True,
+        )
+        for cell in _grid(
+            "trace_orders",
+            ("table_14", artifact),
+            models=("llama2_7b_hf",),
+            benchmarks=("trace",),
+            methods=(method,),
+            orders=("order_3",),
+        )
+    )
+    orthogonal_budget_cells = _grid(
+        "orthogonal_budget",
+        ("figure_06",),
+        models=("llama2_7b_hf",),
+        benchmarks=("trace",),
+        methods=("sfor",),
+        orders=("order_1", "order_3"),
+        variants=("k_2", "k_5", "k_10", "k_15", "k_20"),
+    ) + _grid(
+        "orthogonal_budget",
+        ("figure_06",),
+        models=("llama2_7b_hf",),
+        benchmarks=("trace",),
+        methods=("seqft", "ewc", "base_svd", "olora"),
+        orders=("order_1", "order_3"),
+    )
+    sd_lora_cells = (
+        _grid(
+            "sd_lora_comparison",
+            (),
+            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
+            benchmarks=("classification_5",),
+            methods=("sd_lora", "sfor"),
+            epochs=(1,),
+            variants=("setting_1",),
+        )
+        + _grid(
+            "sd_lora_comparison",
+            (),
+            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
+            benchmarks=("classification_5",),
+            methods=("sd_lora", "sfor"),
+            epochs=(3,),
+            variants=("setting_2",),
+        )
+        + _grid(
+            "sd_lora_comparison",
+            (),
+            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
+            benchmarks=("trace",),
+            methods=("sd_lora", "sfor", "mature_sfor"),
+            epochs=(1,),
+            variants=("setting_3",),
+        )
+        + _grid(
+            "sd_lora_comparison",
+            (),
+            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
+            benchmarks=("trace",),
+            methods=("sd_lora", "sfor", "mature_sfor"),
+            epochs=(3,),
+            variants=("setting_4",),
+        )
+    )
     recipes = {
         "classification_scale_depth": _grid(
             "classification_scale_depth",
@@ -93,7 +172,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             models=("llama2_7b_hf", "qwen2_5_3b_instruct"),
             benchmarks=("classification_5",),
             methods=_MAIN_METHODS,
-            epochs=(1, 3, 5),
+            epochs=(1, 3),
         ),
         "trace_scale_depth": _grid(
             "trace_scale_depth",
@@ -101,15 +180,16 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             models=("llama2_7b_hf", "qwen2_5_3b_instruct"),
             benchmarks=("trace",),
             methods=_MAIN_METHODS,
-            epochs=(1, 3, 5),
+            epochs=(1, 3),
         ),
         "classification_orders": _grid(
             "classification_orders",
             ("table_10", "table_11"),
             models=("llama2_7b_hf",),
             benchmarks=("classification_5",),
-            methods=_MAIN_METHODS,
-            orders=("order_1", "order_2", "order_3", "order_4", "order_5"),
+            methods=("sfor",),
+            epochs=(1, 3),
+            orders=("order_1", "order_2", "order_3"),
         ),
         "component_ablation": _grid(
             "component_ablation",
@@ -117,16 +197,14 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             models=("llama2_7b_hf",),
             benchmarks=("trace",),
             methods=("sfor",),
-            variants=("gradient_only", "freeze_b", "freeze_b_wrp", "mature_sfor"),
+            variants=(
+                "v0_base_svd",
+                "v1_frozen_b",
+                "v2_wrp_no_scheduler",
+                "v3_full_sfor",
+            ),
         ),
-        "trace_orders": _grid(
-            "trace_orders",
-            tuple(f"table_{number:02d}" for number in range(13, 20)),
-            models=("llama2_7b_hf",),
-            benchmarks=("trace",),
-            methods=_MAIN_METHODS,
-            orders=("order_1", "order_2", "order_3", "order_4", "order_5"),
-        ),
+        "trace_orders": trace_order_cells,
         "framework_diagram": _grid(
             "framework_diagram",
             ("figure_01",),
@@ -149,14 +227,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             benchmarks=("classification_15",),
             methods=("seqft", "olora", "sfor", "mature_sfor"),
         ),
-        "orthogonal_budget": _grid(
-            "orthogonal_budget",
-            ("figure_06",),
-            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
-            benchmarks=("trace",),
-            methods=("mature_sfor",),
-            variants=("k_4", "k_8", "k_12", "adaptive"),
-        ),
+        "orthogonal_budget": orthogonal_budget_cells,
         "extreme_scale_probes": _grid(
             "extreme_scale_probes",
             ("figure_07", "figure_08"),
@@ -169,17 +240,10 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             ("figure_09",),
             models=("llama2_7b_hf",),
             benchmarks=("trace",),
-            methods=("olora", "sfor", "mature_sfor"),
-            ranks=(4, 8, 16, 32),
+            methods=("base_svd",),
+            ranks=(8, 64, 128),
         ),
-        "sd_lora_comparison": _grid(
-            "sd_lora_comparison",
-            (),
-            models=("qwen2_5_3b_instruct", "llama2_7b_hf"),
-            benchmarks=("trace",),
-            methods=("sd_lora", "mature_sfor"),
-            variants=("setting_1", "setting_2", "setting_3", "setting_4"),
-        ),
+        "sd_lora_comparison": sd_lora_cells,
     }
     return recipes
 

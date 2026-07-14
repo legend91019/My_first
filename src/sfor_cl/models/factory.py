@@ -24,8 +24,13 @@ def load_model_and_tokenizer(
             f"model is not locked; run python model/download.py {model_config.alias}"
         ) from exc
     try:
-        from peft import LoraConfig, get_peft_model
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        import torch
+        from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+        from transformers import (
+            AutoModelForCausalLM,
+            AutoTokenizer,
+            BitsAndBytesConfig,
+        )
     except ImportError as exc:
         raise RuntimeError(
             "Install the ML dependencies before loading a model"
@@ -33,7 +38,19 @@ def load_model_and_tokenizer(
     tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(snapshot, local_files_only=True)
+    load_options: dict[str, Any] = {
+        "local_files_only": True,
+        "torch_dtype": "auto",
+    }
+    if torch.cuda.is_available():
+        load_options["device_map"] = "auto"
+    if model_config.quantization == "4bit":
+        load_options["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
+    elif model_config.quantization == "8bit":
+        load_options["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
+    model = AutoModelForCausalLM.from_pretrained(snapshot, **load_options)
+    if model_config.quantization != "none":
+        model = prepare_model_for_kbit_training(model)
     peft_config = LoraConfig(
         r=method_config.rank,
         lora_alpha=method_config.alpha,

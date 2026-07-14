@@ -113,6 +113,7 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         section_name, field_name = key.split(".", 1)
         if section_name not in {
             "method",
+            "benchmark",
             "trainer",
             "evaluation",
             "probe",
@@ -128,6 +129,52 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         config = replace(
             config,
             **{section_name: replace(section, **{field_name: _parse_scalar(value)})},
+        )
+    order_permutations = {
+        "canonical": (0, 1, 2, 3, 4),
+        "order_1": (0, 1, 2, 3, 4),
+        "order_2": (1, 2, 3, 4, 0),
+        "order_3": (4, 3, 2, 1, 0),
+    }
+    if len(config.benchmark.tasks) == 5:
+        permutation = order_permutations[config.benchmark.order]
+        config = replace(
+            config,
+            benchmark=replace(
+                config.benchmark,
+                tasks=tuple(config.benchmark.tasks[index] for index in permutation),
+            ),
+        )
+    variant = config.experiment.variant
+    if variant == "v0_base_svd":
+        config = replace(config, method=replace(config.method, name="base_svd"))
+    elif variant == "v1_frozen_b":
+        config = replace(
+            config, method=replace(config.method, name="sfor", freeze_b=True, wrp=False)
+        )
+    elif variant == "v2_wrp_no_scheduler":
+        config = replace(
+            config,
+            method=replace(config.method, name="sfor", freeze_b=True, wrp=True),
+            trainer=replace(config.trainer, scheduler="constant"),
+        )
+    elif variant == "v3_full_sfor":
+        config = replace(
+            config,
+            method=replace(config.method, name="sfor", freeze_b=True, wrp=True),
+            trainer=replace(config.trainer, scheduler="linear"),
+        )
+    elif variant.startswith("k_"):
+        budget = int(variant.split("_", 1)[1])
+        config = replace(
+            config, method=replace(config.method, k_min=budget, max_k=budget)
+        )
+    if (
+        config.method.max_rank is not None
+        and config.method.rank > config.method.max_rank
+    ):
+        config = replace(
+            config, method=replace(config.method, max_rank=config.method.rank + 5)
         )
     validate_config(config)
     return config
