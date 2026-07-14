@@ -8,6 +8,7 @@ __pycache__/
 dist/
 build/
 .venv/
+.vendor/
 model/weights/
 model/lock.json
 data/prepared/
@@ -16,4 +17,3 @@ runs/
 reports/
 *.ckpt
 *.safetensors
-
