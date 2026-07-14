@@ -1,8 +1,21 @@
+import re
 import unittest
 from pathlib import Path
 
 
 class DocumentationSmokeTest(unittest.TestCase):
+    PUBLIC_DOCUMENTS = (
+        Path("README.md"),
+        Path("model/README.md"),
+        Path("data/README.md"),
+        Path("plotting/README.md"),
+        Path("docs/reproduction.md"),
+        Path("docs/methods.md"),
+        Path("docs/metrics.md"),
+        Path("docs/paper_map.md"),
+        Path("docs/historical_audit.md"),
+    )
+
     def test_public_reproduction_documents_exist_and_contain_core_commands(
         self,
     ) -> None:
@@ -33,6 +46,14 @@ class DocumentationSmokeTest(unittest.TestCase):
                         any(token in text for token in forbidden),
                         f"historical input reference in {path}",
                     )
+
+    def test_all_public_explanations_are_bilingual(self) -> None:
+        for path in self.PUBLIC_DOCUMENTS:
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("## 中文说明", text)
+                self.assertIn("## English", text)
+                self.assertRegex(text, re.compile(r"[\u4e00-\u9fff]"))
 
 
 if __name__ == "__main__":
