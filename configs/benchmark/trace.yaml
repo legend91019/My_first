@@ -1,0 +1,6 @@
+name: trace
+split_seed: 42
+train_samples: 2000
+test_samples: 250
+tasks: [gsm8k, scienceqa, dialogsum, codealpaca, ag_news]
+

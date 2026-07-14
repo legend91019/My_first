@@ -1,0 +1,14 @@
+defaults:
+  - model: llama2_7b_hf
+  - benchmark: classification_5
+  - method: sfor
+  - trainer: paper
+  - evaluation: paper
+  - probe: paper
+  - _self_
+seed: 42
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+

@@ -1,0 +1,6 @@
+name: classification_5
+split_seed: 42
+train_samples: 2000
+test_samples: 500
+tasks: [ag_news, amazon_polarity, yelp_polarity, dbpedia_14, yahoo_answers_topics]
+

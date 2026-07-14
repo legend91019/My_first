@@ -1,0 +1,8 @@
+name: olora
+rank: 8
+alpha: 16
+dropout: 0.05
+target_modules: [q_proj, v_proj]
+orthogonality_weight: 0.5
+cumulative_blocks: true
+

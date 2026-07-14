@@ -1,0 +1,12 @@
+name: mature_sfor
+rank: 8
+max_rank: 13
+alpha: 16
+dropout: 0.05
+target_modules: [q_proj, v_proj]
+tau: 0.93
+k_min: 4
+max_k: 20
+expansion_step: 1
+wrp: true
+

@@ -1,0 +1,5 @@
+alias: qwen2_5_32b
+local_root: model/weights
+revision: null
+quantization: none
+
