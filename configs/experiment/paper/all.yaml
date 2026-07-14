@@ -1,0 +1,2 @@
+name: all
+recipes: [classification_scale_depth, trace_scale_depth, micro_dynamics, component_ablation, classification_orders, trace_orders, orthogonal_budget, long_horizon_15, extreme_scale_probes, lora_rank_ablation, sd_lora_comparison, framework_diagram]

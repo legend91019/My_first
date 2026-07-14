@@ -1,0 +1,50 @@
+from dataclasses import asdict, dataclass
+import json
+import sys
+
+from sfor_cl.runtime.experiments import ALL_ARTIFACTS, ExperimentCell, expand_recipe
+
+
+class CoverageError(ValueError):
+    """Raised when a report recipe omits a required paper artifact."""
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageReport:
+    cell_count: int
+    covered_artifacts: tuple[str, ...]
+    missing_artifacts: tuple[str, ...]
+
+
+def verify_coverage(cells: tuple[ExperimentCell, ...]) -> CoverageReport:
+    covered = tuple(sorted({item for cell in cells for item in cell.artifacts}))
+    missing = tuple(sorted(set(ALL_ARTIFACTS) - set(covered)))
+    if missing:
+        raise CoverageError("missing paper artifacts: " + ", ".join(missing))
+    return CoverageReport(len(cells), covered, missing)
+
+
+def run_planner(overrides: list[str], dry_run: bool, verify_only: bool) -> int:
+    recipe = "all"
+    for override in overrides:
+        if override.startswith("experiment="):
+            recipe = override.split("=", 1)[1].removeprefix("paper/")
+    cells = expand_recipe(recipe)
+    try:
+        report = verify_coverage(cells) if recipe == "all" else CoverageReport(
+            len(cells),
+            tuple(sorted({item for cell in cells for item in cell.artifacts})),
+            (),
+        )
+    except CoverageError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 2
+    loaded_ml = sorted(name for name in sys.modules if name in {"torch", "transformers", "peft"})
+    payload = {
+        **asdict(report),
+        "loaded_ml_modules": loaded_ml,
+    }
+    if dry_run and not verify_only:
+        payload["cells"] = [cell.to_dict() for cell in cells]
+    print(json.dumps(payload, indent=2, sort_keys=True))
+    return 0
