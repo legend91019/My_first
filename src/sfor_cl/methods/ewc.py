@@ -1,0 +1,38 @@
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from sfor_cl.methods.base import NoOpStrategy
+
+
+@dataclass(slots=True)
+class EwcState:
+    means: dict[str, NDArray[np.float32]] = field(default_factory=dict)
+    fisher: dict[str, NDArray[np.float32]] = field(default_factory=dict)
+
+    def penalty(self, parameters: dict[str, NDArray[np.floating]]) -> float:
+        total = 0.0
+        for name, mean in self.means.items():
+            difference = np.asarray(parameters[name], dtype=np.float32) - mean
+            total += float(np.sum(self.fisher[name] * np.square(difference)))
+        return total
+
+
+class EwcStrategy(NoOpStrategy):
+    def __init__(self, weight: float = 1000.0) -> None:
+        self.weight = weight
+        self.state = EwcState()
+
+    def torch_penalty(self, named_parameters: dict[str, Any]) -> Any:
+        total: Any = 0.0
+        for name, mean in self.state.means.items():
+            parameter = named_parameters[name]
+            fisher = parameter.new_tensor(self.state.fisher[name])
+            reference = parameter.new_tensor(mean)
+            total = total + (fisher * (parameter - reference).square()).sum()
+        return total * self.weight
+
+    def state_dict(self) -> dict[str, Any]:
+        return {"weight": self.weight, "means": self.state.means, "fisher": self.state.fisher}
