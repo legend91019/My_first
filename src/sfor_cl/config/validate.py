@@ -4,7 +4,26 @@ REGISTERED_METRICS = frozenset(
     {"numeric_exact_match", "option_accuracy", "rouge_l", "class_accuracy"}
 )
 REGISTERED_METHODS = frozenset(
-    {"seqft", "ewc", "base_svd", "olora", "sfor", "mature_sfor", "sd_lora"}
+    {
+        "seqft",
+        "seq_lora",
+        "inc_lora",
+        "replay",
+        "lwf",
+        "n_lora",
+        "per_task_ft",
+        "mtl",
+        "per_task_lora",
+        "mtl_lora",
+        "ewc",
+        "base_svd",
+        "projected_lora",
+        "adaptive_svd_ft",
+        "olora",
+        "sfor",
+        "mature_sfor",
+        "sd_lora",
+    }
 )
 
 
@@ -27,10 +46,41 @@ def validate_config(config: RootConfig) -> None:
         errors.append("tau must be in (0, 1]")
     if method.k_min <= 0 or method.max_k < method.k_min:
         errors.append("subspace limits require 0 < k_min <= max_k")
+    if method.replay_capacity <= 0:
+        errors.append("replay capacity must be positive")
+    if method.ewc_lambda < 0 or method.fisher_samples <= 0:
+        errors.append("EWC requires non-negative lambda and positive Fisher samples")
+    if method.lwf_temperature <= 0 or method.lwf_weight < 0:
+        errors.append("LwF requires positive temperature and non-negative weight")
+    if method.n_lora_l1_weight < 0:
+        errors.append("N-LoRA effective-update L1 weight must be non-negative")
+    if not (
+        0.0
+        <= method.svd_minimum_retention_ratio
+        <= method.svd_target_retention_ratio
+        <= 1.0
+    ):
+        errors.append("Adaptive SVD requires 0 <= mrr <= trr <= 1")
+    if method.svd_sample_budget <= 0:
+        errors.append("Adaptive SVD sample budget must be positive")
+    if config.evaluation.batch_size <= 0:
+        errors.append("evaluation batch size must be positive")
+    if config.evaluation.max_new_tokens <= 0:
+        errors.append("evaluation max_new_tokens must be positive")
+    if config.probe.every_optimizer_steps <= 0:
+        errors.append("probe interval must be positive")
+    if config.probe.anchor_samples <= 0 or config.probe.logit_anchor_samples <= 0:
+        errors.append("probe anchor sample counts must be positive")
+    if config.probe.fisher_quadratic:
+        errors.append(
+            "Fisher quadratic runtime probe is not implemented for rank expansion"
+        )
     if config.experiment.paper_run and config.trainer.effective_batch_size != 8:
         errors.append("paper effective batch size must equal 8")
     if config.trainer.scheduler not in {"linear", "constant"}:
         errors.append("scheduler must be linear or constant")
+    if config.trainer.precision not in {"bf16", "fp32"}:
+        errors.append("training precision must be bf16 or fp32")
     if config.benchmark.order not in {"canonical", "order_1", "order_2", "order_3"}:
         errors.append("benchmark order must be canonical or order_1..order_3")
     if config.model.quantization not in {"none", "4bit", "8bit"}:

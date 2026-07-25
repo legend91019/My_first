@@ -1,0 +1,6 @@
+name: pilot
+models: [qwen3_0_6b_base]
+benchmarks: [classification_5]
+methods: [seq_lora, sfor, mature_sfor]
+seeds: [42]
+

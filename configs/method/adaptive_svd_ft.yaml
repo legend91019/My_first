@@ -1,0 +1,12 @@
+name: adaptive_svd_ft
+svd_minimum_retention_ratio: 0.1
+svd_target_retention_ratio: 0.8
+svd_sample_budget: 128
+svd_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj

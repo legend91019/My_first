@@ -1,0 +1,7 @@
+name: ablation
+models: [qwen3_4b_base, qwen3_8b_base]
+benchmarks: [trace]
+methods: [sfor, mature_sfor]
+seeds: [42, 2026, 38]
+variants: [train_ab_freeze_none, freeze_b_no_projection, freeze_b_gradient_projection, freeze_b_wrp, full_sfor, mature_no_expansion, mature_full]
+

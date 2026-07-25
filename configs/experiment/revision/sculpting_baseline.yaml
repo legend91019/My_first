@@ -1,0 +1,6 @@
+name: sculpting_baseline
+models: [qwen3_4b_base]
+benchmarks: [classification_5, trace]
+methods: [seqft, adaptive_svd_ft]
+seeds: [42, 2026, 38]
+adaptive_svd: {minimum_retention_ratio: 0.1, target_retention_ratio: 0.8, sample_budget: 128}

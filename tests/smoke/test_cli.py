@@ -45,7 +45,7 @@ class CliSmokeTest(unittest.TestCase):
         process = self.run_cli("run", "benchmark=trace")
 
         self.assertNotEqual(process.returncode, 0)
-        self.assertIn("python model/download.py llama2_7b_hf", process.stderr)
+        self.assertIn("python model/download.py qwen3_4b_base", process.stderr)
 
 
 if __name__ == "__main__":

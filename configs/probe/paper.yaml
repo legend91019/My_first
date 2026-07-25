@@ -1,2 +1,11 @@
 enabled: true
-every_optimizer_steps: 1
+every_optimizer_steps: 50
+anchor_samples: 256
+logit_anchor_samples: 64
+gauge_normalization: false
+factor_and_update_norms: true
+output_perturbation: true
+logits_kl: true
+representation_drift: true
+projection_energy: true
+fisher_quadratic: false

@@ -1,0 +1,205 @@
+import itertools
+
+from sfor_cl.runtime.experiments import PAPER_SEEDS, ExperimentCell
+
+QWEN3_DENSE_SCALING = (
+    "qwen3_0_6b_base",
+    "qwen3_1_7b_base",
+    "qwen3_4b_base",
+    "qwen3_8b_base",
+    "qwen3_14b_base",
+)
+QWEN3_DENSE_RELATIVE_RANKS = (
+    ("qwen3_0_6b_base", 4),
+    ("qwen3_1_7b_base", 6),
+    ("qwen3_4b_base", 8),
+    ("qwen3_8b_base", 13),
+    ("qwen3_14b_base", 16),
+)
+MAIN_METHODS = (
+    "seq_lora",
+    "inc_lora",
+    "olora",
+    "projected_lora",
+    "replay",
+    "lwf",
+    "ewc",
+    "n_lora",
+    "sfor",
+    "mature_sfor",
+)
+
+
+def _grid(
+    recipe: str,
+    artifact: str,
+    *,
+    models: tuple[str, ...],
+    benchmarks: tuple[str, ...],
+    methods: tuple[str, ...],
+    seeds: tuple[int | None, ...] = PAPER_SEEDS,
+    ranks: tuple[int, ...] = (8,),
+    orders: tuple[str, ...] = ("canonical",),
+    variants: tuple[str, ...] = ("default",),
+) -> tuple[ExperimentCell, ...]:
+    return tuple(
+        ExperimentCell(
+            recipe=recipe,
+            model=model,
+            benchmark=benchmark,
+            method=method,
+            seed=seed,
+            rank=rank,
+            order=order,
+            variant=variant,
+            artifacts=(artifact,),
+            namespace="revision",
+        )
+        for model, benchmark, method, seed, rank, order, variant in itertools.product(
+            models, benchmarks, methods, seeds, ranks, orders, variants
+        )
+    )
+
+
+def _paired_rank_grid(
+    recipe: str,
+    artifact: str,
+    *,
+    model_ranks: tuple[tuple[str, int], ...],
+    benchmarks: tuple[str, ...],
+    methods: tuple[str, ...],
+    seeds: tuple[int, ...] = PAPER_SEEDS,
+) -> tuple[ExperimentCell, ...]:
+    return tuple(
+        ExperimentCell(
+            recipe=recipe,
+            model=model,
+            benchmark=benchmark,
+            method=method,
+            seed=seed,
+            rank=rank,
+            artifacts=(artifact,),
+            namespace="revision",
+        )
+        for (model, rank), benchmark, method, seed in itertools.product(
+            model_ranks, benchmarks, methods, seeds
+        )
+    )
+
+
+def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
+    return {
+        "pilot": _grid(
+            "pilot",
+            "revision_pilot",
+            models=("qwen3_0_6b_base",),
+            benchmarks=("standard_cl_4",),
+            methods=("seq_lora", "sfor", "mature_sfor"),
+            seeds=(42,),
+        ),
+        "screening": _grid(
+            "screening",
+            "revision_screening",
+            models=("qwen3_4b_base",),
+            benchmarks=("standard_cl_4",),
+            methods=MAIN_METHODS,
+            orders=("order_1",),
+            seeds=(42,),
+        ),
+        "main": _grid(
+            "main",
+            "revision_main_table",
+            models=("qwen3_4b_base", "qwen3_8b_base"),
+            benchmarks=("standard_cl_4",),
+            methods=MAIN_METHODS,
+            orders=("order_1", "order_2", "order_3"),
+            variants=("main_outcomes",),
+        ),
+        "references": _grid(
+            "references",
+            "revision_reference_table",
+            models=("qwen3_4b_base", "qwen3_8b_base"),
+            benchmarks=("standard_cl_4", "classification_5", "trace"),
+            methods=("per_task_lora", "mtl_lora"),
+        ),
+        "full_references": _grid(
+            "full_references",
+            "revision_full_reference_table",
+            models=("qwen3_4b_base",),
+            benchmarks=("classification_5", "trace"),
+            methods=("per_task_ft", "mtl"),
+        ),
+        "sculpting_baseline": _grid(
+            "sculpting_baseline",
+            "revision_sculpting_baseline_table",
+            models=("qwen3_4b_base",),
+            benchmarks=("classification_5", "trace"),
+            methods=("seqft", "adaptive_svd_ft"),
+        ),
+        "mechanism": _grid(
+            "mechanism",
+            "revision_mechanism_figures",
+            models=("qwen3_4b_base",),
+            benchmarks=("trace",),
+            methods=("olora", "sfor", "mature_sfor"),
+            variants=("mechanism_probe",),
+        ),
+        "ablation": _grid(
+            "ablation",
+            "revision_ablation_table",
+            models=("qwen3_4b_base", "qwen3_8b_base"),
+            benchmarks=("trace",),
+            methods=("sfor", "mature_sfor"),
+            variants=(
+                "train_ab_freeze_none",
+                "freeze_b_no_projection",
+                "freeze_b_gradient_projection",
+                "freeze_b_wrp",
+                "full_sfor",
+                "mature_no_expansion",
+                "mature_full",
+            ),
+        ),
+        "stability_plasticity": (),
+        "scaling": _paired_rank_grid(
+            "scaling",
+            "revision_scaling_figure",
+            model_ranks=QWEN3_DENSE_RELATIVE_RANKS,
+            benchmarks=("trace",),
+            methods=("olora", "projected_lora", "sfor", "mature_sfor"),
+        ),
+        "long_horizon": _grid(
+            "long_horizon",
+            "revision_long_horizon_figure",
+            models=("qwen3_4b_base",),
+            benchmarks=("classification_15",),
+            methods=(
+                "seq_lora",
+                "olora",
+                "projected_lora",
+                "sfor",
+                "mature_sfor",
+            ),
+        ),
+        "capacity": _grid(
+            "capacity",
+            "revision_capacity_figure",
+            models=("qwen3_4b_base",),
+            benchmarks=("trace",),
+            methods=("olora", "projected_lora", "sfor", "mature_sfor"),
+            ranks=(2, 4, 8, 16, 32),
+        ),
+    }
+
+
+def expand_revision_recipe(name: str) -> tuple[ExperimentCell, ...]:
+    normalized = name.removeprefix("revision/")
+    recipes = _recipes()
+    if normalized == "all":
+        return tuple(cell for cells in recipes.values() for cell in cells)
+    try:
+        return recipes[normalized]
+    except KeyError as exc:
+        raise KeyError(
+            f"unknown revision recipe {name!r}; choose from {sorted(recipes)}"
+        ) from exc

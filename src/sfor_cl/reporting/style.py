@@ -5,6 +5,12 @@ COLORS = {
     "seqft": "#6B7280",
     "ewc": "#CC79A7",
     "base_svd": "#E69F00",
+    "projected_lora": "#E69F00",
+    "seq_lora": "#6B7280",
+    "inc_lora": "#56B4E9",
+    "replay": "#7C3AED",
+    "lwf": "#A16207",
+    "adaptive_svd_ft": "#111827",
 }
 
 

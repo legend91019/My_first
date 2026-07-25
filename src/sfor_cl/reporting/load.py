@@ -9,6 +9,7 @@ def _config_axes(config: dict[str, Any]) -> dict[str, Any]:
     experiment = config["experiment"]
     variant = experiment.get("variant", "default")
     return {
+        "experiment": experiment.get("name", ""),
         "seed": config["seed"],
         "model": config["model"]["alias"],
         "method": method["name"],

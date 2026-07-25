@@ -1,6 +1,7 @@
 import json
 import os
 import platform
+import re
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -18,7 +19,13 @@ def config_hash(config: dict[str, Any]) -> str:
 
 
 def stable_run_id(config: dict[str, Any]) -> str:
-    experiment = str(config.get("experiment", "run")).replace("/", "-")
+    experiment_config = config.get("experiment", "run")
+    experiment_name = (
+        experiment_config.get("name", "run")
+        if isinstance(experiment_config, dict)
+        else experiment_config
+    )
+    experiment = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(experiment_name)).strip("-")
     seed = config.get("seed", "na")
     return f"{experiment}-s{seed}-{config_hash(config)[:10]}"
 

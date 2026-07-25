@@ -1,25 +1,24 @@
 # 方法契约 / Method Contracts
 
+完整 baseline 来源与命名见 [baseline_lineage.md](baseline_lineage.md)。
+Full baseline lineage and naming are documented in
+[baseline_lineage.md](baseline_lineage.md).
+
 ## 中文说明
 
-所有方法共用任务循环、optimizer、scheduler、checkpoint、评估和 probe。策略只能
-修改 loss、梯度、可训练参数、step 后参数和任务切换状态。
+所有方法共用任务循环、optimizer、scheduler、评估、checkpoint 和 probe。策略只
+能修改可训练参数、loss、gradient、optimizer-step 后参数和任务切换状态。
 
-### Baselines
+主表运行关闭机制 probe，只写预测与 score matrix；高频 `BA/BAx/KL/投影能量`
+诊断只在 `revision/mechanism` 中严格执行，诊断失败不会伪装成主方法训练失败。
+EWC 保存并累加所有历史任务的 Fisher 约束，而不是只覆盖保留最近任务。
 
-- **SeqFT：** 不做保护的顺序 rank-8 LoRA 微调。
-- **EWC：** 对上一任务可训练 LoRA 参数施加 Fisher 加权距离；Fisher 由声明的
-  任务 batch 估计。
-- **Base SVD：** 用历史特征构造 null projector，并投影 A 梯度。B 保持可训练；
-  当前任务特征不能定义该任务正在使用的 projector。
-- **O-LoRA：** 每任务追加一个 rank-r block，冻结历史行/列，前向累加所有 block，
-  并惩罚新 A 与全部历史 A 的非正交分量；记录累计有效 rank。
-- **SD-LoRA：** 每任务 rank `+8`，屏蔽历史梯度，不使用 O-LoRA 的软 A 惩罚；
-  五任务从 rank 8 增长到 40。
+- `seqft` 是无保护 sequential **full fine-tuning**。
+- `seq_lora` 是无保护 sequential **LoRA**。
+- `projected_lora` 是历史 Base SVD 的准确命名：投影 A gradient，B 保持可训练。
+- `adaptive_svd_ft` 是 Sculpting 的 full-parameter 双侧 SVD 投影，不是 Base SVD。
 
-### SFOR
-
-Task 1 联合训练 A 与 B，之后逐位冻结 B。对历史右奇异核心 `V_core`：
+SFOR 在 Task 1 联合训练 A/B，之后冻结 B。对历史右奇异核心：
 
 ```text
 P_null = I - V_core V_core^T
@@ -27,77 +26,29 @@ grad_A <- grad_A P_null
 A_safe = A_before + (A_raw - A_before) P_null
 ```
 
-`A_before` 在 `optimizer.step` 前立即捕获，`A_raw` 在 step 后立即读取。WRP 每个
-optimizer update 只运行一次，不按 micro-batch 运行，也不重写 Adam 状态。
-
-### Mature SFOR
-
-对奇异值 `s`，选择累计平方能量达到 tau 的最小 `k_var`，然后裁剪：
-
-```text
-k_layer = max(k_min, min(k_var, max_k))
-```
-
-任务切换时，有界 SOBE 请求新的 B 列，实际增长为
-`min(requested, max_rank-current_rank)`。候选列在 FP32 中移除历史 B span 分量并
-正交归一；A 追加零行，因此扩秩瞬间 `B @ A` 和模型输出不变。历史 B 列梯度为
-零，只有新列在当前任务训练，任务结束后也被冻结。
-
-每个事件记录 layer、增长前 rank、请求增量、实际增量、增长后 rank 和上限。
-保存/加载时，optimizer 新维度的 moment 以零扩展。
+WRP 在每个真实 optimizer update 后执行一次，不按 micro-batch 执行，也不重写 Adam
+moment。Mature SFOR 扩 rank 时保留原 LoRA scaling；新增 B 列对历史 B 正交，新增 A
+行为零，因此扩展瞬间真实 `BA` 与模型输出不变。历史 B 列梯度为零，actual growth
+受 max rank 限制并独立记录。
 
 ## English
 
-All methods share the task loop, optimizer, scheduler, checkpoints,
-evaluation, and probes. A strategy may only alter loss, gradients, trainable
-parameters, post-step parameters, and task-transition state.
+All methods share one task loop, optimizer, scheduler, evaluator, checkpoint
+format, and probe contract. A strategy may alter trainability, loss,
+gradients, post-step parameters, and task-transition state only.
 
-### Baselines
+Main-table runs disable mechanism probes and write predictions plus the score
+matrix. High-frequency `BA/BAx/KL/projection-energy` diagnostics remain strict
+in `revision/mechanism`, so a diagnostic failure is not reported as a training
+failure. EWC accumulates Fisher constraints for every historical task rather
+than overwriting all but the most recent task.
 
-- **SeqFT:** sequential rank-8 LoRA fine-tuning without protection.
-- **EWC:** Fisher-weighted distance from the previous task's trainable LoRA
-  parameters; Fisher is estimated from declared task batches.
-- **Base SVD:** project A gradients through a null projector derived from
-  historical features. B remains trainable, and current-task features cannot
-  define the projector used for the same task.
-- **O-LoRA:** append one rank-r block per task, freeze historical rows/columns,
-  sum all blocks in the forward map, and penalize new A rows against all
-  historical A rows. Cumulative effective rank is recorded.
-- **SD-LoRA:** expand rank by 8 per task and mask historical gradients without
-  the O-LoRA soft A penalty; five tasks grow rank from 8 to 40.
+`seqft` is sequential full fine-tuning, while `seq_lora` is sequential LoRA.
+`projected_lora` is the renamed historical Base SVD LoRA baseline;
+`adaptive_svd_ft` is the separate full-parameter Sculpting baseline.
 
-### SFOR
-
-Task 1 jointly trains A and B. B is frozen bitwise after Task 1. For historical
-right-singular core `V_core`:
-
-```text
-P_null = I - V_core V_core^T
-grad_A <- grad_A P_null
-A_safe = A_before + (A_raw - A_before) P_null
-```
-
-`A_before` is captured immediately before `optimizer.step`; `A_raw` is read
-immediately afterward. WRP runs once per optimizer update, never per
-micro-batch, and does not rewrite Adam state.
-
-### Mature SFOR
-
-For singular values `s`, select the smallest `k_var` whose cumulative squared
-energy reaches tau, then clamp:
-
-```text
-k_layer = max(k_min, min(k_var, max_k))
-```
-
-At a transition, bounded SOBE requests new B columns. Actual growth is
-`min(requested, max_rank-current_rank)`. Candidates are projected out of the
-historical B span and orthonormalized in FP32. Zero A rows are appended, so
-`B @ A` and model output are unchanged at expansion. Historical B columns
-receive zero gradient; only new columns train for the current task and then
-freeze.
-
-Each event records layer, rank before, requested delta, actual delta, rank
-after, and cap. Save/load expands optimizer moments with zeros for new
-dimensions.
-
+SFOR jointly trains A/B on Task 1, freezes B afterward, projects A gradients,
+and applies WRP once per real optimizer update. Mature SFOR preserves the
+existing LoRA scaling during bounded rank expansion. Orthogonal new B columns
+and zero new A rows keep the effective `BA` map unchanged at expansion; actual
+growth is capped and recorded separately from requested growth.

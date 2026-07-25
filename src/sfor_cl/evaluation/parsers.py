@@ -29,6 +29,15 @@ def normalize_text(text: str) -> str:
 
 
 def parse_class_label(text: str, labels: tuple[str, ...]) -> str | None:
-    normalized = normalize_text(text)
-    candidates = [label for label in labels if normalize_text(label) in normalized]
+    tokens = normalize_text(text).split()
+
+    def contains_label(label: str) -> bool:
+        expected = normalize_text(label).split()
+        width = len(expected)
+        return width > 0 and any(
+            tokens[index : index + width] == expected
+            for index in range(len(tokens) - width + 1)
+        )
+
+    candidates = [label for label in labels if contains_label(label)]
     return candidates[0] if len(candidates) == 1 else None

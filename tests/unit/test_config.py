@@ -2,7 +2,9 @@ import unittest
 
 from sfor_cl.config.schema import (
     BenchmarkConfig,
+    EvaluationConfig,
     MethodConfig,
+    ProbeConfig,
     RootConfig,
     TaskConfig,
     TrainerConfig,
@@ -53,6 +55,21 @@ class ConfigValidationTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ConfigError, "unknown"):
             config_from_mapping({"seed": 42, "unknown": True})
+
+    def test_probe_and_evaluation_batch_sizes_must_be_positive(self) -> None:
+        invalid_evaluation = RootConfig(evaluation=EvaluationConfig(batch_size=0))
+        invalid_probe = RootConfig(probe=ProbeConfig(every_optimizer_steps=0))
+
+        with self.assertRaisesRegex(ConfigError, "evaluation batch size"):
+            validate_config(invalid_evaluation)
+        with self.assertRaisesRegex(ConfigError, "probe interval"):
+            validate_config(invalid_probe)
+
+    def test_training_precision_must_be_explicitly_supported(self) -> None:
+        config = RootConfig(trainer=TrainerConfig(precision="auto"))
+
+        with self.assertRaisesRegex(ConfigError, "precision"):
+            validate_config(config)
 
 
 if __name__ == "__main__":

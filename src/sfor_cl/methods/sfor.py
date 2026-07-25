@@ -47,12 +47,14 @@ class SforStrategy:
         k_min: int = 4,
         max_k: int = 20,
         freeze_b: bool = True,
+        gradient_projection: bool = True,
     ) -> None:
         self.wrp = wrp
         self.tau = tau
         self.k_min = k_min
         self.max_k = max_k
         self.freeze_b = freeze_b
+        self.gradient_projection = gradient_projection
         self._a_before: dict[str, Any] = {}
         self._frozen_b: dict[str, Any] = {}
         self.last_wrp_violations: dict[str, tuple[float, float]] = {}
@@ -90,7 +92,7 @@ class SforStrategy:
     def project_gradients(self, context: Any) -> None:
         if context.task_index == 0:
             return
-        if not self.freeze_b:
+        if not self.freeze_b or not self.gradient_projection:
             return
         for handle in self._handles(context):
             if handle.a.grad is None:
@@ -156,6 +158,7 @@ class SforStrategy:
             "k_min": self.k_min,
             "max_k": self.max_k,
             "freeze_b": self.freeze_b,
+            "gradient_projection": self.gradient_projection,
             "frozen_b": self._frozen_b,
         }
 
@@ -165,4 +168,7 @@ class SforStrategy:
         self.k_min = int(state.get("k_min", self.k_min))
         self.max_k = int(state.get("max_k", self.max_k))
         self.freeze_b = bool(state.get("freeze_b", self.freeze_b))
+        self.gradient_projection = bool(
+            state.get("gradient_projection", self.gradient_projection)
+        )
         self._frozen_b = dict(state.get("frozen_b", {}))

@@ -1,0 +1,6 @@
+name: screening
+models: [qwen3_4b_base]
+benchmarks: [classification_5, trace]
+methods: [seq_lora, inc_lora, olora, projected_lora, replay, lwf, ewc, sfor, mature_sfor]
+seeds: [42]
+

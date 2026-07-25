@@ -1,0 +1,6 @@
+name: long_horizon
+models: [qwen3_4b_base]
+benchmarks: [classification_15]
+methods: [seq_lora, olora, projected_lora, sfor, mature_sfor]
+seeds: [42, 2026, 38]
+

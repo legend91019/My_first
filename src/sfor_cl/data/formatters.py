@@ -24,7 +24,7 @@ def classification(row: dict[str, Any]) -> FormattedExample:
 
 
 def _classification_parts(
-    row: dict[str, Any], fields: tuple[str, ...]
+    row: dict[str, Any], fields: tuple[str, ...], label_field: str = "label"
 ) -> FormattedExample:
     parts = [f"{name}: {row[name]}" for name in fields if name in row]
     if len(parts) != len(fields):
@@ -32,7 +32,7 @@ def _classification_parts(
         raise KeyError(f"classification example is missing fields: {missing}")
     return FormattedExample(
         "Classify the following example:\n" + "\n".join(parts) + "\nLabel:",
-        str(row["label"]),
+        str(row[label_field]),
     )
 
 
@@ -98,5 +98,6 @@ def format_task(task: str, row: dict[str, Any]) -> FormattedExample:
         ),
     }
     if task in task_fields:
-        return _classification_parts(row, task_fields[task])
+        label_field = "topic" if task == "yahoo_answers_topics" else "label"
+        return _classification_parts(row, task_fields[task], label_field)
     return classification(row)

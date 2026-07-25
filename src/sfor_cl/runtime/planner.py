@@ -3,6 +3,7 @@ import sys
 from dataclasses import asdict, dataclass
 
 from sfor_cl.runtime.experiments import ALL_ARTIFACTS, ExperimentCell, expand_recipe
+from sfor_cl.runtime.revision_experiments import expand_revision_recipe
 
 
 class CoverageError(ValueError):
@@ -26,14 +27,24 @@ def verify_coverage(cells: tuple[ExperimentCell, ...]) -> CoverageReport:
 
 def run_planner(overrides: list[str], dry_run: bool, verify_only: bool) -> int:
     recipe = "all"
+    namespace = "paper"
     for override in overrides:
         if override.startswith("experiment="):
-            recipe = override.split("=", 1)[1].removeprefix("paper/")
-    cells = expand_recipe(recipe)
+            requested = override.split("=", 1)[1]
+            if requested.startswith("revision/"):
+                namespace = "revision"
+                recipe = requested.removeprefix("revision/")
+            else:
+                recipe = requested.removeprefix("paper/")
+    cells = (
+        expand_revision_recipe(recipe)
+        if namespace == "revision"
+        else expand_recipe(recipe)
+    )
     try:
         report = (
             verify_coverage(cells)
-            if recipe == "all"
+            if namespace == "paper" and recipe == "all"
             else CoverageReport(
                 len(cells),
                 tuple(sorted({item for cell in cells for item in cell.artifacts})),

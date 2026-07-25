@@ -1,0 +1,15 @@
+name: all
+recipes:
+  - pilot
+  - screening
+  - references
+  - full_references
+  - main
+  - mechanism
+  - ablation
+  - stability_plasticity
+  - scaling
+  - long_horizon
+  - capacity
+  - sculpting_baseline
+

@@ -1,0 +1,5 @@
+name: references
+models: [qwen3_4b_base, qwen3_8b_base]
+benchmarks: [standard_cl_4, classification_5, trace]
+methods: [per_task_lora, mtl_lora]
+seeds: [42, 2026, 38]

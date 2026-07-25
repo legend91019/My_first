@@ -1,0 +1,11 @@
+name: scaling
+benchmark: trace
+methods: [olora, projected_lora, sfor, mature_sfor]
+seeds: [42, 2026, 38]
+paired_model_ranks:
+  qwen3_0_6b_base: 4
+  qwen3_1_7b_base: 6
+  qwen3_4b_base: 8
+  qwen3_8b_base: 13
+  qwen3_14b_base: 16
+

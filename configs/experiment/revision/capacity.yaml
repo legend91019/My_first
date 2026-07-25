@@ -1,0 +1,7 @@
+name: capacity
+models: [qwen3_4b_base]
+benchmarks: [trace]
+methods: [olora, projected_lora, sfor, mature_sfor]
+ranks: [2, 4, 8, 16, 32]
+seeds: [42, 2026, 38]
+

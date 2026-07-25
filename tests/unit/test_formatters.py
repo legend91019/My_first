@@ -40,6 +40,19 @@ class FormatterTest(unittest.TestCase):
                     )
                 )
 
+    def test_yahoo_answers_uses_topic_as_target(self) -> None:
+        example = format_task(
+            "yahoo_answers_topics",
+            {
+                "question_title": "title",
+                "question_content": "content",
+                "best_answer": "answer",
+                "topic": 7,
+            },
+        )
+
+        self.assertEqual(example.target, "7")
+
 
 if __name__ == "__main__":
     unittest.main()

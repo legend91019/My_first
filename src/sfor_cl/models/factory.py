@@ -5,9 +5,17 @@ from typing import Any
 from sfor_cl.config.schema import MethodConfig, ModelConfig
 from sfor_cl.runtime.assets import verify_snapshot_lock
 
+FULL_TUNING_METHODS = frozenset({"seqft", "per_task_ft", "mtl", "adaptive_svd_ft"})
+
+
+def adaptation_mode(method_name: str) -> str:
+    return "full" if method_name in FULL_TUNING_METHODS else "lora"
+
 
 def load_model_and_tokenizer(
-    model_config: ModelConfig, method_config: MethodConfig
+    model_config: ModelConfig,
+    method_config: MethodConfig,
+    precision: str = "bf16",
 ) -> tuple[Any, Any]:
     root = Path(model_config.local_root)
     snapshot = root / model_config.alias
@@ -38,9 +46,17 @@ def load_model_and_tokenizer(
     tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"
+    try:
+        torch_dtype = {
+            "bf16": torch.bfloat16,
+            "fp32": torch.float32,
+        }[precision]
+    except KeyError as exc:
+        raise ValueError(f"unsupported training precision {precision!r}") from exc
     load_options: dict[str, Any] = {
         "local_files_only": True,
-        "torch_dtype": "auto",
+        "torch_dtype": torch_dtype,
     }
     if torch.cuda.is_available():
         load_options["device_map"] = "auto"
@@ -49,6 +65,11 @@ def load_model_and_tokenizer(
     elif model_config.quantization == "8bit":
         load_options["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
     model = AutoModelForCausalLM.from_pretrained(snapshot, **load_options)
+    if adaptation_mode(method_config.name) == "full":
+        if model_config.quantization != "none":
+            raise ValueError("full fine-tuning requires an unquantized model")
+        model.requires_grad_(True)
+        return model, tokenizer
     if model_config.quantization != "none":
         model = prepare_model_for_kbit_training(model)
     peft_config = LoraConfig(

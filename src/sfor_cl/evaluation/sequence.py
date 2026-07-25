@@ -10,9 +10,14 @@ class SequenceSummary:
     bwt: float
     fm: float
     forgetting_per_task: tuple[float, ...]
+    immediate_acquisition: float
+    intransigence: float | None
 
 
-def sequence_summary(matrix: NDArray[np.floating]) -> SequenceSummary:
+def sequence_summary(
+    matrix: NDArray[np.floating],
+    single_task_scores: NDArray[np.floating] | None = None,
+) -> SequenceSummary:
     scores = np.asarray(matrix, dtype=np.float64)
     if scores.ndim != 2 or scores.shape[0] != scores.shape[1] or scores.shape[0] == 0:
         raise ValueError("score matrix must be non-empty and square")
@@ -28,8 +33,15 @@ def sequence_summary(matrix: NDArray[np.floating]) -> SequenceSummary:
         raise ValueError("learned-task scores must be finite")
     final = scores[-1]
     aa = float(np.mean(final))
+    immediate_acquisition = float(np.mean(np.diag(scores)))
+    intransigence = None
+    if single_task_scores is not None:
+        references = np.asarray(single_task_scores, dtype=np.float64)
+        if references.shape != (size,) or not np.isfinite(references).all():
+            raise ValueError("single-task scores must be a finite vector per task")
+        intransigence = float(np.mean(references - np.diag(scores)))
     if size == 1:
-        return SequenceSummary(aa, 0.0, 0.0, ())
+        return SequenceSummary(aa, 0.0, 0.0, (), immediate_acquisition, intransigence)
     bwt = float(
         np.mean([final[index] - scores[index, index] for index in range(size - 1)])
     )
@@ -37,7 +49,14 @@ def sequence_summary(matrix: NDArray[np.floating]) -> SequenceSummary:
         float(np.max(scores[index : size - 1, index]) - final[index])
         for index in range(size - 1)
     )
-    return SequenceSummary(aa, bwt, float(np.mean(forgetting)), forgetting)
+    return SequenceSummary(
+        aa,
+        bwt,
+        float(np.mean(forgetting)),
+        forgetting,
+        immediate_acquisition,
+        intransigence,
+    )
 
 
 def representation_drift_similarity(

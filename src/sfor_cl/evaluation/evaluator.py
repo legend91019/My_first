@@ -29,3 +29,30 @@ def write_score_matrix(path: Path, tasks: tuple[str, ...], matrix: np.ndarray) -
     path.with_name("summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+
+
+def write_reference_scores(
+    path: Path,
+    tasks: tuple[str, ...],
+    scores: np.ndarray,
+    *,
+    reference_type: str,
+) -> None:
+    values = np.asarray(scores, dtype=np.float64)
+    if values.shape != (len(tasks),) or not np.isfinite(values).all():
+        raise ValueError("reference scores must be a finite vector per task")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("task", "score"))
+        writer.writerows(zip(tasks, values, strict=True))
+    payload = {
+        "reference_type": reference_type,
+        "mean": float(np.mean(values)),
+        "scores": {
+            task: float(score) for task, score in zip(tasks, values, strict=True)
+        },
+    }
+    path.with_suffix(".json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )

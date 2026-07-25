@@ -44,7 +44,7 @@ def energy_rank(
     k_min: int,
     max_k: int,
 ) -> int:
-    values = np.asarray(singular_values, dtype=np.float32).reshape(-1)
+    values = np.asarray(singular_values, dtype=np.float64).reshape(-1)
     if not np.isfinite(values).all() or np.any(values < 0):
         raise ValueError("singular values must be finite and non-negative")
     if not 0.0 < tau <= 1.0:

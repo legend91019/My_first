@@ -1,0 +1,5 @@
+name: stability_plasticity
+source_recipes: [main, references]
+x_axes: [immediate_acquisition, negative_intransigence]
+y_axis: bwt
+

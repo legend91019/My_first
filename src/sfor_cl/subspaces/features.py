@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from sfor_cl.subspaces.projectors import energy_rank, null_projector
+from sfor_cl.subspaces.projectors import energy_rank
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,13 +18,30 @@ class HistoricalSubspace:
 def adaptive_historical_subspace(
     features: NDArray[np.floating], tau: float, k_min: int, max_k: int
 ) -> HistoricalSubspace:
-    matrix = np.asarray(features, dtype=np.float32)
+    matrix = np.asarray(features)
     if matrix.ndim != 2 or matrix.shape[0] == 0 or not np.isfinite(matrix).all():
         raise ValueError("historical features must be a finite non-empty matrix")
-    _, singular, right = np.linalg.svd(matrix, full_matrices=False)
+    matrix_fp64 = matrix.astype(np.float64, copy=False)
+    try:
+        _, singular, right = np.linalg.svd(matrix_fp64, full_matrices=False)
+    except np.linalg.LinAlgError as exc:
+        raise RuntimeError(
+            "historical feature SVD failed "
+            f"for shape={matrix.shape}, max_abs={np.max(np.abs(matrix_fp64)):.6g}, "
+            f"fro_norm={np.linalg.norm(matrix_fp64):.6g}"
+        ) from exc
     k_layer = energy_rank(singular, tau, k_min, max_k)
-    core = right[:k_layer].T.astype(np.float32)
-    return HistoricalSubspace(core, null_projector(core), singular, k_layer)
+    core_fp64 = right[:k_layer].T
+    projector = np.eye(matrix.shape[1], dtype=np.float64) - core_fp64 @ core_fp64.T
+    projector = (projector + projector.T) * 0.5
+    if not np.isfinite(projector).all():
+        raise RuntimeError("historical feature projector contains NaN or Inf")
+    return HistoricalSubspace(
+        core_fp64.astype(np.float32),
+        projector.astype(np.float32),
+        singular.astype(np.float32),
+        k_layer,
+    )
 
 
 class HistoricalFeatureCollector:

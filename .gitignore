@@ -17,5 +17,6 @@ data/prepared/
 data/lock.json
 runs/
 reports/
+logs/
 *.ckpt
 *.safetensors

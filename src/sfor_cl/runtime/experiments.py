@@ -23,6 +23,7 @@ class ExperimentCell:
     order: str = "canonical"
     variant: str = "default"
     artifacts: tuple[str, ...] = ()
+    namespace: str = "paper"
 
     @property
     def cell_id(self) -> str:
@@ -31,7 +32,7 @@ class ExperimentCell:
 
     def command(self) -> str:
         values: tuple[str, ...] = (
-            f"experiment=paper/{self.recipe}",
+            f"experiment={self.namespace}/{self.recipe}",
             f"model={self.model}",
             f"benchmark={self.benchmark}",
             f"method={self.method}",

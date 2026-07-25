@@ -12,7 +12,27 @@ from sfor_cl.config.schema import (
 from sfor_cl.config.validate import ConfigError, validate_config
 
 MODEL_ALIASES = frozenset(
-    {"llama2_7b_hf", "qwen2_5_1_5b", "qwen2_5_3b_instruct", "qwen2_5_32b"}
+    {
+        "qwen3_0_6b_base",
+        "qwen3_1_7b_base",
+        "qwen3_4b_base",
+        "qwen3_8b_base",
+        "qwen3_14b_base",
+        "qwen3_32b_base",
+        "llama2_7b_hf",
+        "qwen2_5_1_5b",
+        "qwen2_5_3b_instruct",
+        "qwen2_5_32b",
+    }
+)
+QUANTIZED_MODEL_ALIASES = frozenset(
+    {
+        "qwen3_32b_base",
+        "llama2_7b_hf",
+        "qwen2_5_1_5b",
+        "qwen2_5_3b_instruct",
+        "qwen2_5_32b",
+    }
 )
 
 
@@ -29,9 +49,24 @@ def _classification_tasks() -> tuple[TaskConfig, ...]:
     )
 
 
+def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
+    """Four-task order shared by recent orthogonal-LoRA comparisons."""
+    return tuple(
+        TaskConfig(name, "class_accuracy", 2_000, 500)
+        for name in (
+            "dbpedia_14",
+            "amazon_polarity",
+            "yahoo_answers_topics",
+            "ag_news",
+        )
+    )
+
+
 def _benchmark(name: str) -> BenchmarkConfig:
     if name == "classification_5":
         return BenchmarkConfig(name, _classification_tasks(), 42)
+    if name == "standard_cl_4":
+        return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
     if name == "classification_15":
         extra = tuple(
             TaskConfig(task, "class_accuracy", 2_000, 500)
@@ -82,7 +117,11 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         if key == "model":
             if value not in MODEL_ALIASES:
                 raise ConfigError(f"unknown model preset {value!r}")
-            config = replace(config, model=ModelConfig(alias=value))
+            quantization = "4bit" if value in QUANTIZED_MODEL_ALIASES else "none"
+            config = replace(
+                config,
+                model=ModelConfig(alias=value, quantization=quantization),
+            )
         elif key == "benchmark":
             config = replace(config, benchmark=_benchmark(value))
         elif key == "method":
@@ -99,9 +138,9 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
                 explicit_method_fields.add(key.split(".", 1)[1])
         else:
             raise ConfigError(f"unknown override {key!r}")
-    if (
-        config.method.name == "mature_sfor"
-        and config.model.alias == "qwen2_5_3b_instruct"
+    if config.method.name == "mature_sfor" and (
+        config.model.alias.startswith("qwen3_")
+        or config.model.alias == "qwen2_5_3b_instruct"
     ):
         config = replace(
             config,
@@ -130,14 +169,23 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             config,
             **{section_name: replace(section, **{field_name: _parse_scalar(value)})},
         )
-    order_permutations = {
-        "canonical": (0, 1, 2, 3, 4),
-        "order_1": (0, 1, 2, 3, 4),
-        "order_2": (1, 2, 3, 4, 0),
-        "order_3": (4, 3, 2, 1, 0),
+    permutations_by_benchmark = {
+        "classification_5": {
+            "canonical": (0, 1, 2, 3, 4),
+            "order_1": (0, 1, 2, 3, 4),
+            "order_2": (1, 2, 3, 4, 0),
+            "order_3": (4, 3, 2, 1, 0),
+        },
+        "standard_cl_4": {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
     }
-    if len(config.benchmark.tasks) == 5:
-        permutation = order_permutations[config.benchmark.order]
+    benchmark_permutations = permutations_by_benchmark.get(config.benchmark.name)
+    if benchmark_permutations is not None:
+        permutation = benchmark_permutations[config.benchmark.order]
         config = replace(
             config,
             benchmark=replace(
@@ -146,7 +194,9 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             ),
         )
     variant = config.experiment.variant
-    if variant == "v0_base_svd":
+    if variant == "main_outcomes":
+        config = replace(config, probe=replace(config.probe, enabled=False))
+    elif variant == "v0_base_svd":
         config = replace(config, method=replace(config.method, name="base_svd"))
     elif variant == "v1_frozen_b":
         config = replace(
@@ -163,6 +213,85 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             config,
             method=replace(config.method, name="sfor", freeze_b=True, wrp=True),
             trainer=replace(config.trainer, scheduler="linear"),
+        )
+    elif variant == "train_ab_freeze_none":
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                name="sfor",
+                freeze_b=False,
+                gradient_projection=False,
+                wrp=False,
+            ),
+        )
+    elif variant == "freeze_b_no_projection":
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                name="sfor",
+                freeze_b=True,
+                gradient_projection=False,
+                wrp=False,
+            ),
+        )
+    elif variant == "freeze_b_gradient_projection":
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                name="sfor",
+                freeze_b=True,
+                gradient_projection=True,
+                wrp=False,
+            ),
+        )
+    elif variant == "freeze_b_wrp":
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                name="sfor",
+                freeze_b=True,
+                gradient_projection=False,
+                wrp=True,
+            ),
+        )
+    elif variant == "full_sfor":
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                name="sfor",
+                freeze_b=True,
+                gradient_projection=True,
+                wrp=True,
+            ),
+        )
+    elif variant == "mature_no_expansion":
+        config = replace(
+            config,
+            method=replace(config.method, name="mature_sfor", expansion_step=0),
+        )
+    elif variant == "mature_full":
+        config = replace(
+            config,
+            method=replace(config.method, name="mature_sfor"),
+        )
+    elif variant == "gauge_normalized":
+        config = replace(config, probe=replace(config.probe, gauge_normalization=True))
+    elif variant == "fisher_probe":
+        config = replace(config, probe=replace(config.probe, fisher_quadratic=True))
+    elif variant == "mechanism_probe":
+        config = replace(
+            config,
+            probe=replace(
+                config.probe,
+                every_optimizer_steps=10,
+                anchor_samples=256,
+                logit_anchor_samples=64,
+            ),
         )
     elif variant.startswith("k_"):
         budget = int(variant.split("_", 1)[1])

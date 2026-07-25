@@ -4,6 +4,16 @@ from dataclasses import dataclass
 from typing import Any
 
 
+def expanded_lora_scaling(
+    *, previous_scaling: float, alpha: float, new_rank: int
+) -> float:
+    if not math.isfinite(previous_scaling) or previous_scaling <= 0:
+        raise ValueError("previous LoRA scaling must be finite and positive")
+    if not math.isfinite(alpha) or alpha <= 0 or new_rank <= 0:
+        raise ValueError("LoRA alpha and expanded rank must be positive")
+    return previous_scaling
+
+
 @dataclass(slots=True)
 class PeftLoraHandle:
     name: str
@@ -29,6 +39,7 @@ class PeftLoraHandle:
             raise RuntimeError("PyTorch is required to replace LoRA rank") from exc
         a_module = self.layer.lora_A[self.adapter_name]
         b_module = self.layer.lora_B[self.adapter_name]
+        previous_scaling = float(self.layer.scaling[self.adapter_name])
         a_module.weight = nn.Parameter(
             new_a.to(a_module.weight.device, a_module.weight.dtype)
         )
@@ -38,8 +49,10 @@ class PeftLoraHandle:
         a_module.out_features, a_module.in_features = new_a.shape
         b_module.out_features, b_module.in_features = new_b.shape
         self.layer.r[self.adapter_name] = new_a.shape[0]
-        self.layer.scaling[self.adapter_name] = (
-            self.layer.lora_alpha[self.adapter_name] / new_a.shape[0]
+        self.layer.scaling[self.adapter_name] = expanded_lora_scaling(
+            previous_scaling=previous_scaling,
+            alpha=float(self.layer.lora_alpha[self.adapter_name]),
+            new_rank=new_a.shape[0],
         )
 
 
@@ -90,6 +103,7 @@ def expand_peft_rank(
         raise RuntimeError("PyTorch is required for rank expansion") from exc
     old_a = handle.a
     old_b = handle.b
+    previous_scaling = float(handle.layer.scaling[handle.adapter_name])
     rank_before = old_a.shape[0]
     actual = min(requested_delta, max_rank - rank_before)
     if actual <= 0:
@@ -120,8 +134,10 @@ def expand_peft_rank(
     a_module.out_features = new_a.shape[0]
     b_module.in_features = new_b.shape[1]
     handle.layer.r[handle.adapter_name] = new_a.shape[0]
-    handle.layer.scaling[handle.adapter_name] = (
-        handle.layer.lora_alpha[handle.adapter_name] / new_a.shape[0]
+    handle.layer.scaling[handle.adapter_name] = expanded_lora_scaling(
+        previous_scaling=previous_scaling,
+        alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
+        new_rank=new_a.shape[0],
     )
     _replace_optimizer_parameter(optimizer, old_a, new_a, 0, actual)
     _replace_optimizer_parameter(optimizer, old_b, new_b, 1, actual)
@@ -141,6 +157,7 @@ def expand_task_lora_block(
         raise RuntimeError("PyTorch is required for task-wise LoRA expansion") from exc
     old_a = handle.a
     old_b = handle.b
+    previous_scaling = float(handle.layer.scaling[handle.adapter_name])
     rank_before = old_a.shape[0]
     new_a_rows = old_a.new_empty((block_rank, old_a.shape[1]))
     nn.init.kaiming_uniform_(new_a_rows, a=math.sqrt(5))
@@ -158,8 +175,10 @@ def expand_task_lora_block(
     a_module.out_features = new_a.shape[0]
     b_module.in_features = new_b.shape[1]
     handle.layer.r[handle.adapter_name] = new_a.shape[0]
-    handle.layer.scaling[handle.adapter_name] = (
-        handle.layer.lora_alpha[handle.adapter_name] / base_rank
+    handle.layer.scaling[handle.adapter_name] = expanded_lora_scaling(
+        previous_scaling=previous_scaling,
+        alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
+        new_rank=new_a.shape[0],
     )
     _replace_optimizer_parameter(optimizer, old_a, new_a, 0, block_rank)
     _replace_optimizer_parameter(optimizer, old_b, new_b, 1, block_rank)

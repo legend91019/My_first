@@ -4,10 +4,10 @@ from typing import Any
 
 @dataclass(frozen=True, slots=True)
 class ModelConfig:
-    alias: str = "llama2_7b_hf"
+    alias: str = "qwen3_4b_base"
     local_root: str = "model/weights"
     revision: str | None = None
-    quantization: str = "4bit"
+    quantization: str = "none"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +46,26 @@ class MethodConfig:
     expansion_step: int = 1
     wrp: bool = True
     freeze_b: bool = True
+    gradient_projection: bool = True
     orthogonality_weight: float = 0.5
+    n_lora_l1_weight: float = 1e-5
+    ewc_lambda: float = 1000.0
+    fisher_samples: int = 200
+    replay_capacity: int = 500
+    lwf_temperature: float = 2.0
+    lwf_weight: float = 1.0
+    svd_minimum_retention_ratio: float = 0.1
+    svd_target_retention_ratio: float = 0.8
+    svd_sample_budget: int = 128
+    svd_target_modules: tuple[str, ...] = (
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +96,16 @@ class EvaluationConfig:
 @dataclass(frozen=True, slots=True)
 class ProbeConfig:
     enabled: bool = True
-    every_optimizer_steps: int = 1
+    every_optimizer_steps: int = 50
+    anchor_samples: int = 256
+    logit_anchor_samples: int = 64
+    gauge_normalization: bool = False
+    factor_and_update_norms: bool = True
+    output_perturbation: bool = True
+    logits_kl: bool = True
+    representation_drift: bool = True
+    projection_energy: bool = True
+    fisher_quadratic: bool = False
 
 
 @dataclass(frozen=True, slots=True)

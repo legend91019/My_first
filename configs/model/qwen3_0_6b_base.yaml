@@ -1,0 +1,4 @@
+alias: qwen3_0_6b_base
+local_root: model/weights
+revision: null
+quantization: none

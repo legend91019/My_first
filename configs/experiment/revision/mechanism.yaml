@@ -1,0 +1,7 @@
+name: mechanism
+models: [qwen3_4b_base]
+benchmarks: [trace]
+methods: [olora, sfor, mature_sfor]
+seeds: [42, 2026, 38]
+variant: mechanism_probe
+probes: [a_norm, b_norm, gauge_a_norm, gauge_b_norm, ba_norm, delta_ba_norm, task_delta_ba_norm, output_perturbation_norm, old_task_projection_energy, old_task_logits_kl, representation_cosine, score_change_since_acquisition]

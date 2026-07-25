@@ -1,6 +1,9 @@
 import json
+import math
 import random
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +18,13 @@ from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
+from sfor_cl.probes.anchors import LayerInputCollector
 from sfor_cl.probes.recorder import ProbeRecorder
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
-from sfor_cl.subspaces.features import HistoricalFeatureCollector
+from sfor_cl.subspaces.features import (
+    HistoricalFeatureCollector,
+    adaptive_historical_subspace,
+)
 from sfor_cl.training.checkpoint import save_torch_checkpoint
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks
 from sfor_cl.training.optimizer import build_adamw
@@ -26,6 +33,54 @@ from sfor_cl.training.scheduler import (
     build_linear_scheduler,
     optimizer_step_count,
 )
+
+
+def batched_rows(rows: Iterable[Any], batch_size: int) -> Iterator[tuple[Any, ...]]:
+    if batch_size <= 0:
+        raise ValueError("batch size must be positive")
+    iterator = iter(rows)
+    while batch := tuple(islice(iterator, batch_size)):
+        yield batch
+
+
+def is_reference_method(name: str) -> bool:
+    return name in {"per_task_ft", "mtl", "per_task_lora", "mtl_lora"}
+
+
+def requires_feature_collector(name: str) -> bool:
+    return name in {"sfor", "mature_sfor", "base_svd", "projected_lora"}
+
+
+def should_record_probe(completed_optimizer_steps: int, interval: int) -> bool:
+    if interval <= 0:
+        raise ValueError("probe interval must be positive")
+    return completed_optimizer_steps > 0 and completed_optimizer_steps % interval == 0
+
+
+def replay_sequence_step_count(
+    *,
+    current_batch_counts: tuple[int, ...],
+    task_example_counts: tuple[int, ...],
+    replay_capacity: int,
+    micro_batch_size: int,
+    epochs: int,
+    accumulation: int,
+) -> int:
+    if len(current_batch_counts) != len(task_example_counts):
+        raise ValueError("replay task batch/example counts must align")
+    if replay_capacity <= 0 or micro_batch_size <= 0:
+        raise ValueError("replay capacity and micro batch size must be positive")
+    memory_rows = 0
+    total = 0
+    for current_batches, task_examples in zip(
+        current_batch_counts, task_example_counts, strict=True
+    ):
+        replay_batches = math.ceil(memory_rows / micro_batch_size)
+        total += optimizer_step_count(
+            current_batches + replay_batches, epochs, accumulation
+        )
+        memory_rows = min(replay_capacity, memory_rows + task_examples)
+    return total
 
 
 def preflight_assets(config: RootConfig) -> None:
@@ -170,6 +225,7 @@ def _evaluate_task(
     task: TaskConfig,
     rows: Any,
     max_new_tokens: int,
+    batch_size: int,
 ) -> tuple[float, list[dict[str, Any]], int]:
     import torch
 
@@ -179,27 +235,36 @@ def _evaluate_task(
     model.eval()
     device = _model_input_device(model)
     with torch.inference_mode():
-        for index, row in enumerate(rows):
-            example: FormattedExample = format_task(task.name, dict(row))
-            encoded = tokenizer(example.prompt, return_tensors="pt").to(device)
+        indexed_rows = enumerate(rows)
+        for batch in batched_rows(indexed_rows, batch_size):
+            examples: list[tuple[int, FormattedExample]] = [
+                (index, format_task(task.name, dict(row))) for index, row in batch
+            ]
+            encoded = tokenizer(
+                [example.prompt for _, example in examples],
+                return_tensors="pt",
+                padding=True,
+            ).to(device)
             output = model.generate(
                 **encoded,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
             )
-            generated = output[0, encoded["input_ids"].shape[1] :]
-            prediction = tokenizer.decode(generated, skip_special_tokens=True).strip()
-            predictions.append(prediction)
-            references.append(example.target)
-            records.append(
-                {
-                    "index": index,
-                    "task": task.name,
-                    "prediction": prediction,
-                    "reference": example.target,
-                }
-            )
+            generated = output[:, encoded["input_ids"].shape[1] :]
+            decoded = tokenizer.batch_decode(generated, skip_special_tokens=True)
+            for (index, example), raw_prediction in zip(examples, decoded, strict=True):
+                prediction = raw_prediction.strip()
+                predictions.append(prediction)
+                references.append(example.target)
+                records.append(
+                    {
+                        "index": index,
+                        "task": task.name,
+                        "prediction": prediction,
+                        "reference": example.target,
+                    }
+                )
     model.train()
     score, failures = _score_predictions(task, predictions, references)
     return score, records, failures
@@ -207,6 +272,10 @@ def _evaluate_task(
 
 def run_experiment(config: RootConfig) -> int:
     preflight_assets(config)
+    if is_reference_method(config.method.name):
+        from sfor_cl.training.reference_runner import run_reference_experiment
+
+        return run_reference_experiment(config)
     try:
         import torch
     except ImportError as exc:
@@ -218,23 +287,40 @@ def run_experiment(config: RootConfig) -> int:
     torch.manual_seed(config.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(config.seed)
-    model, tokenizer = load_model_and_tokenizer(config.model, config.method)
+    model, tokenizer = load_model_and_tokenizer(
+        config.model, config.method, config.trainer.precision
+    )
     if torch.cuda.is_available() and not hasattr(model, "hf_device_map"):
         model.to("cuda")
     train_loaders, test_rows = _load_splits(config, tokenizer)
-    strategy: Any = create_method(config.method.name, config.method)
+    strategy: Any = create_method(config.method.name, config.method, seed=config.seed)
+    replay_collate = _collate(tokenizer)
     optimizer = build_adamw(
         (parameter for parameter in model.parameters() if parameter.requires_grad),
         config.trainer,
     )
-    total_steps = sum(
-        optimizer_step_count(
-            len(loader),
-            config.trainer.epochs,
-            config.trainer.gradient_accumulation_steps,
+    if config.method.name == "replay":
+        total_steps = replay_sequence_step_count(
+            current_batch_counts=tuple(
+                len(loader) for loader in train_loaders.values()
+            ),
+            task_example_counts=tuple(
+                len(loader.dataset) for loader in train_loaders.values()
+            ),
+            replay_capacity=config.method.replay_capacity,
+            micro_batch_size=config.trainer.micro_batch_size,
+            epochs=config.trainer.epochs,
+            accumulation=config.trainer.gradient_accumulation_steps,
         )
-        for loader in train_loaders.values()
-    )
+    else:
+        total_steps = sum(
+            optimizer_step_count(
+                len(loader),
+                config.trainer.epochs,
+                config.trainer.gradient_accumulation_steps,
+            )
+            for loader in train_loaders.values()
+        )
     scheduler = (
         build_linear_scheduler(optimizer, total_steps)
         if config.trainer.scheduler == "linear"
@@ -249,12 +335,66 @@ def run_experiment(config: RootConfig) -> int:
     score_matrix = np.full((len(tasks), len(tasks)), np.nan, dtype=np.float64)
     task_specs = {task.name: task for task in config.benchmark.tasks}
     probes = ProbeRecorder()
+    stage_probes = ProbeRecorder()
+    previous_probe_factors: dict[str, tuple[Any, Any, float]] = {}
+    task_start_factors: dict[str, tuple[Any, Any, float]] = {}
+    anchor_references: dict[str, tuple[Any, Any]] = {}
+    anchor_layer_inputs: dict[str, dict[str, list[Any]]] = {}
+    mechanism_projectors: dict[str, Any] = {}
 
     def loss(task: str, batch: dict[str, Any]) -> Any:
         del task
         device = _model_input_device(model)
         moved = {name: value.to(device) for name, value in batch.items()}
-        return model(**moved).loss
+        output = model(**moved)
+        if config.method.name == "lwf" and engine.context.task_index > 0:
+            import torch.nn.functional as functional
+            from torch.func import functional_call
+
+            was_training = model.training
+            model.eval()
+            try:
+                with torch.no_grad():
+                    teacher = functional_call(
+                        model,
+                        strategy.teacher_parameters,
+                        (),
+                        moved,
+                        strict=False,
+                    )
+            finally:
+                model.train(was_training)
+            labels = moved["labels"][:, 1:]
+            active = labels.ne(-100)
+            student_logits = output.logits[:, :-1][active]
+            teacher_logits = teacher.logits[:, :-1][active]
+            temperature = strategy.temperature
+            distillation = (
+                functional.kl_div(
+                    functional.log_softmax(student_logits / temperature, dim=-1),
+                    functional.softmax(teacher_logits / temperature, dim=-1),
+                    reduction="batchmean",
+                )
+                * temperature**2
+            )
+            engine.context.method_data["distillation_loss"] = (
+                lambda requested_temperature, value=distillation: value
+            )
+        return output.loss
+
+    def training_batches(task: str) -> Any:
+        batches = list(train_loaders[task])
+        if config.method.name != "replay" or not strategy.memory.rows:
+            return batches
+        replay = [
+            replay_collate(list(group))
+            for group in batched_rows(
+                strategy.memory.rows, config.trainer.micro_batch_size
+            )
+        ]
+        combined = batches + replay
+        random.Random(config.seed + engine.context.task_index).shuffle(combined)
+        return combined
 
     def save_stage(context: Any) -> None:
         payload = {"optimizer_step": context.optimizer_step}
@@ -281,6 +421,7 @@ def run_experiment(config: RootConfig) -> int:
                 task_specs[name],
                 test_rows[name],
                 config.evaluation.max_new_tokens,
+                config.evaluation.batch_size,
             )
             score_matrix[context.task_index, task_index] = score
             for record in records:
@@ -291,25 +432,196 @@ def run_experiment(config: RootConfig) -> int:
                 / f"stage_{context.task_index + 1:02d}_{name}.jsonl",
                 records,
             )
+            if config.probe.enabled and (
+                config.probe.logits_kl
+                or config.probe.representation_drift
+                or config.probe.output_perturbation
+                or config.probe.projection_energy
+            ):
+                anchor_rows = list(test_rows[name])[: config.probe.logit_anchor_samples]
+                examples = [format_task(name, dict(row)) for row in anchor_rows]
+                encoded = tokenizer(
+                    [example.prompt for example in examples],
+                    return_tensors="pt",
+                    padding=True,
+                ).to(_model_input_device(model))
+                input_collector = LayerInputCollector(config.probe.anchor_samples)
+                input_collector.set_attention_mask(encoded["attention_mask"])
+                input_collector.attach(list(iter_peft_lora_handles(model)))
+                try:
+                    with torch.inference_mode():
+                        anchor_output = model(**encoded, output_hidden_states=True)
+                finally:
+                    input_collector.remove()
+                current_logits = anchor_output.logits[:, -1].detach().cpu().float()
+                current_features = (
+                    anchor_output.hidden_states[-1][:, -1].detach().cpu().float()
+                )
+                if name not in anchor_references:
+                    anchor_references[name] = (
+                        current_logits.to(torch.float16),
+                        current_features,
+                    )
+                    anchor_layer_inputs[name] = input_collector.samples
+                reference_logits, reference_features = anchor_references[name]
+                log_kl = torch.nn.functional.kl_div(
+                    torch.nn.functional.log_softmax(current_logits, dim=-1),
+                    torch.nn.functional.softmax(reference_logits.float(), dim=-1),
+                    reduction="batchmean",
+                )
+                cosine = torch.nn.functional.cosine_similarity(
+                    current_features, reference_features, dim=-1
+                ).mean()
+                stage_probes.record(
+                    task=name,
+                    learned_at_stage=task_index + 1,
+                    evaluated_at_stage=context.task_index + 1,
+                    old_task_logits_kl=float(log_kl.item()),
+                    representation_cosine=float(cosine.item()),
+                    task_score=score,
+                    score_change_since_acquisition=float(
+                        score - score_matrix[task_index, task_index]
+                    ),
+                )
+        if anchor_layer_inputs:
+            for handle in iter_peft_lora_handles(model):
+                chunks = [
+                    chunk
+                    for task in tasks[: context.task_index + 1]
+                    for chunk in anchor_layer_inputs.get(task, {}).get(handle.name, [])
+                ]
+                if not chunks:
+                    continue
+                subspace = adaptive_historical_subspace(
+                    torch.cat(chunks, dim=0).numpy(),
+                    config.method.tau,
+                    config.method.k_min,
+                    config.method.max_k,
+                )
+                mechanism_projectors[handle.name] = torch.from_numpy(subspace.projector)
+        for handle in iter_peft_lora_handles(model):
+            factors = (
+                handle.a.detach().float().clone(),
+                handle.b.detach().float().clone(),
+                float(handle.layer.scaling[handle.adapter_name]),
+            )
+            task_start_factors[handle.name] = factors
+            previous_probe_factors[handle.name] = factors
 
     def probe_step(context: Any) -> None:
+        step_number = context.optimizer_step
+        if not config.probe.enabled or not should_record_probe(
+            step_number, config.probe.every_optimizer_steps
+        ):
+            return
         handles = list(iter_peft_lora_handles(model))
         if not handles:
             return
-        a_norm = torch.sqrt(
-            sum(handle.a.detach().float().square().sum() for handle in handles)
-        )
-        b_norm = torch.sqrt(
-            sum(handle.b.detach().float().square().sum() for handle in handles)
+
+        def map_norm_squared(a: Any, b: Any) -> Any:
+            gram_a = a @ a.T
+            gram_b = b.T @ b
+            return (gram_a * gram_b.T).sum().clamp_min(0.0)
+
+        a_norm_squared = 0.0
+        b_norm_squared = 0.0
+        ba_norm_squared = 0.0
+        gauge_a_norm_squared = 0.0
+        gauge_b_norm_squared = 0.0
+        delta_ba_norm_squared = 0.0
+        task_delta_ba_norm_squared = 0.0
+        output_perturbation_squared = 0.0
+        output_anchor_count = 0
+        blocked_delta_squared = 0.0
+        for handle in handles:
+            current_a = handle.a.detach().float()
+            current_b = handle.b.detach().float()
+            current_scaling = float(handle.layer.scaling[handle.adapter_name])
+            effective_b = current_b * current_scaling
+            a_norm_squared += float(current_a.square().sum().item())
+            b_norm_squared += float(current_b.square().sum().item())
+            ba_norm_squared += float(map_norm_squared(current_a, effective_b).item())
+            layer_a_norm = float(torch.linalg.vector_norm(current_a).item())
+            layer_b_norm = float(torch.linalg.vector_norm(current_b).item())
+            if layer_a_norm > 0.0 and layer_b_norm > 0.0:
+                gauge_scale = math.sqrt(layer_a_norm / layer_b_norm)
+                gauge_a_norm_squared += float(
+                    (current_a / gauge_scale).square().sum().item()
+                )
+                gauge_b_norm_squared += float(
+                    (current_b * gauge_scale).square().sum().item()
+                )
+            previous = previous_probe_factors.get(handle.name)
+            if previous is not None:
+                old_a, old_b, old_scaling = previous
+                left = torch.cat((effective_b, -old_b * old_scaling), dim=1)
+                right = torch.cat((current_a, old_a), dim=0)
+                layer_delta_squared = map_norm_squared(right, left)
+                delta_ba_norm_squared += float(layer_delta_squared.item())
+            started = task_start_factors.get(handle.name)
+            if started is not None:
+                start_a, start_b, start_scaling = started
+                task_left = torch.cat(
+                    (effective_b, -start_b * start_scaling), dim=1
+                )
+                task_right = torch.cat((current_a, start_a), dim=0)
+                task_delta_ba_norm_squared += float(
+                    map_norm_squared(task_right, task_left).item()
+                )
+                safe = mechanism_projectors.get(handle.name)
+                if safe is not None:
+                    safe = safe.to(device=task_right.device, dtype=task_right.dtype)
+                    blocked_right = task_right - task_right @ safe
+                    blocked_delta_squared += float(
+                        map_norm_squared(blocked_right, task_left).item()
+                    )
+                old_anchor_chunks = [
+                    chunk
+                    for task in tasks[: context.task_index]
+                    for chunk in anchor_layer_inputs.get(task, {}).get(handle.name, [])
+                ]
+                if old_anchor_chunks:
+                    anchor = torch.cat(old_anchor_chunks, dim=0).to(
+                        device=current_a.device, dtype=current_a.dtype
+                    )
+                    current_effect = (
+                        (anchor @ current_a.T) @ current_b.T * current_scaling
+                    )
+                    start_effect = (
+                        (anchor @ start_a.T) @ start_b.T * start_scaling
+                    )
+                    output_perturbation_squared += float(
+                        (current_effect - start_effect).square().sum().item()
+                    )
+                    output_anchor_count += int(anchor.shape[0])
+            previous_probe_factors[handle.name] = (
+                current_a.clone(),
+                current_b.clone(),
+                current_scaling,
+            )
+        projection_ratio = (
+            blocked_delta_squared / task_delta_ba_norm_squared
+            if task_delta_ba_norm_squared > 0.0
+            else 0.0
         )
         violations = getattr(strategy, "last_wrp_violations", {})
         probes.record(
             task=context.task_name,
             stage=context.task_index + 1,
-            optimizer_step=context.optimizer_step,
+            optimizer_step=step_number,
             learning_rate=optimizer.param_groups[0]["lr"],
-            a_norm=float(a_norm.item()),
-            b_norm=float(b_norm.item()),
+            a_norm=math.sqrt(a_norm_squared),
+            b_norm=math.sqrt(b_norm_squared),
+            ba_norm=math.sqrt(ba_norm_squared),
+            gauge_a_norm=math.sqrt(gauge_a_norm_squared),
+            gauge_b_norm=math.sqrt(gauge_b_norm_squared),
+            gauge_normalized=config.probe.gauge_normalization,
+            delta_ba_norm=math.sqrt(delta_ba_norm_squared),
+            task_delta_ba_norm=math.sqrt(task_delta_ba_norm_squared),
+            output_perturbation_norm=math.sqrt(
+                output_perturbation_squared / max(output_anchor_count, 1)
+            ),
+            old_task_projection_energy=projection_ratio,
             rank=max(int(handle.a.shape[0]) for handle in handles),
             wrp_pre_violation=max(
                 (item[0] for item in violations.values()), default=0.0
@@ -330,7 +642,7 @@ def run_experiment(config: RootConfig) -> int:
         )
 
     callbacks = EngineCallbacks(
-        batches=lambda task: train_loaders[task],
+        batches=training_batches,
         loss=loss,
         save_stage=save_stage,
         evaluate_stage=evaluate_stage,
@@ -346,7 +658,7 @@ def run_experiment(config: RootConfig) -> int:
         epochs=config.trainer.epochs,
         model=model,
     )
-    if config.method.name in {"sfor", "mature_sfor", "base_svd"}:
+    if requires_feature_collector(config.method.name):
         engine.context.method_data["feature_collector"] = HistoricalFeatureCollector(
             256
         )
@@ -369,7 +681,7 @@ def run_experiment(config: RootConfig) -> int:
             batches = 0
             model.eval()
             for batch in train_loaders[task_name]:
-                if batches >= 200:
+                if batches >= config.method.fisher_samples:
                     break
                 optimizer.zero_grad()
                 device = _model_input_device(model)
@@ -392,8 +704,14 @@ def run_experiment(config: RootConfig) -> int:
             )
 
         engine.context.method_data["fisher_estimator"] = estimate_fisher
+    if config.method.name == "replay":
+        engine.context.method_data["replay_candidates"] = lambda task: (
+            train_loaders[task].dataset[index]
+            for index in range(len(train_loaders[task].dataset))
+        )
     engine.run()
     probes.write(store.root / "probes" / "steps.parquet")
+    stage_probes.write(store.root / "probes" / "stages.parquet")
     write_score_matrix(
         store.root / "metrics" / "task_score_matrix.csv", tasks, score_matrix
     )

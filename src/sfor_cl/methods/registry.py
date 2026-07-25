@@ -1,18 +1,41 @@
 from collections.abc import Callable
 from typing import Any
 
+from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.ewc import EwcStrategy
+from sfor_cl.methods.inc_lora import IncLoraStrategy
+from sfor_cl.methods.lwf import LwfStrategy
 from sfor_cl.methods.mature_sfor import MatureSforStrategy
+from sfor_cl.methods.n_lora import NLoraStrategy
 from sfor_cl.methods.olora import OLoraStrategy
+from sfor_cl.methods.references import (
+    MtlLoraStrategy,
+    MtlStrategy,
+    PerTaskFtStrategy,
+    PerTaskLoraStrategy,
+)
+from sfor_cl.methods.replay import ReplayStrategy
 from sfor_cl.methods.sd_lora import SdLoraStrategy
+from sfor_cl.methods.seq_lora import SeqLoraStrategy
 from sfor_cl.methods.seqft import SeqFtStrategy
 from sfor_cl.methods.sfor import SforStrategy
 
 METHODS: dict[str, Callable[[], object]] = {
     "seqft": SeqFtStrategy,
+    "seq_lora": SeqLoraStrategy,
+    "inc_lora": IncLoraStrategy,
+    "replay": ReplayStrategy,
+    "lwf": LwfStrategy,
+    "per_task_ft": PerTaskFtStrategy,
+    "mtl": MtlStrategy,
+    "per_task_lora": PerTaskLoraStrategy,
+    "mtl_lora": MtlLoraStrategy,
     "ewc": EwcStrategy,
+    "n_lora": NLoraStrategy,
     "base_svd": BaseSvdStrategy,
+    "projected_lora": BaseSvdStrategy,
+    "adaptive_svd_ft": AdaptiveSvdFtStrategy,
     "olora": OLoraStrategy,
     "sfor": SforStrategy,
     "mature_sfor": MatureSforStrategy,
@@ -20,7 +43,7 @@ METHODS: dict[str, Callable[[], object]] = {
 }
 
 
-def create_method(name: str, config: Any | None = None) -> Any:
+def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> Any:
     if config is not None:
         if name == "sfor":
             return SforStrategy(
@@ -29,6 +52,7 @@ def create_method(name: str, config: Any | None = None) -> Any:
                 k_min=config.k_min,
                 max_k=config.max_k,
                 freeze_b=config.freeze_b,
+                gradient_projection=config.gradient_projection,
             )
         if name == "mature_sfor":
             return MatureSforStrategy(
@@ -40,9 +64,30 @@ def create_method(name: str, config: Any | None = None) -> Any:
                 max_k=config.max_k,
             )
         if name == "ewc":
-            return EwcStrategy()
+            return EwcStrategy(weight=config.ewc_lambda)
         if name == "olora":
             return OLoraStrategy(weight=config.orthogonality_weight)
+        if name == "inc_lora":
+            return IncLoraStrategy(base_rank=config.rank)
+        if name == "replay":
+            return ReplayStrategy(capacity=config.replay_capacity, seed=seed)
+        if name == "lwf":
+            return LwfStrategy(
+                temperature=config.lwf_temperature,
+                weight=config.lwf_weight,
+            )
+        if name == "n_lora":
+            return NLoraStrategy(
+                l1_weight=config.n_lora_l1_weight,
+                base_rank=config.rank,
+            )
+        if name == "adaptive_svd_ft":
+            return AdaptiveSvdFtStrategy(
+                minimum_retention_ratio=config.svd_minimum_retention_ratio,
+                target_retention_ratio=config.svd_target_retention_ratio,
+                sample_budget=config.svd_sample_budget,
+                target_modules=config.svd_target_modules,
+            )
     try:
         return METHODS[name]()
     except KeyError as exc:

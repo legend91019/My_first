@@ -1,0 +1,5 @@
+name: standard_cl_4
+split_seed: 42
+train_samples: 2000
+test_samples: 500
+tasks: [dbpedia_14, amazon_polarity, yahoo_answers_topics, ag_news]

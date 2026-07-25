@@ -1,0 +1,6 @@
+name: full_references
+models: [qwen3_4b_base]
+benchmarks: [classification_5, trace]
+methods: [per_task_ft, mtl]
+seeds: [42, 2026, 38]
+

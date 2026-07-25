@@ -2,35 +2,43 @@
 
 ## 中文说明
 
-模型权重不会提交到 Git，训练命令也不会隐式下载权重。安装仓库并在需要时登录
-Hugging Face，然后执行：
+模型权重不会提交到 Git，训练也不会自动下载。可用 Qwen3 Dense Base alias：
+
+| Alias | Hugging Face repository | 主协议 |
+| --- | --- | --- |
+| `qwen3_0_6b_base` | `Qwen/Qwen3-0.6B-Base` | unquantized |
+| `qwen3_1_7b_base` | `Qwen/Qwen3-1.7B-Base` | unquantized |
+| `qwen3_4b_base` | `Qwen/Qwen3-4B-Base` | unquantized |
+| `qwen3_8b_base` | `Qwen/Qwen3-8B-Base` | unquantized |
+| `qwen3_14b_base` | `Qwen/Qwen3-14B-Base` | unquantized |
+| `qwen3_32b_base` | `Qwen/Qwen3-32B-Base` | optional 4-bit stress test |
+
+逐个下载与校验：
 
 ```powershell
-$env:HF_TOKEN = "your-token"
-python model/download.py llama2_7b_hf
-python model/verify.py llama2_7b_hf
+python model/download.py qwen3_4b_base
+python model/verify.py qwen3_4b_base
 ```
 
-可用别名为 `llama2_7b_hf`、`qwen2_5_1_5b`、
-`qwen2_5_3b_instruct` 和 `qwen2_5_32b`。下载器只解析一次官方 revision，
-并把 commit 与文件校验和写入本地 `model/lock.json`。校验器还检查架构、
-hidden size、层数和 tokenizer。LLaMA-2 需要预先接受 Meta 许可证。
+如果没有显式给 `--revision`，下载器查询当前官方 revision，解析为不可变 commit
+后再下载。实际 commit、文件大小与 SHA-256 写入本地 `model/lock.json`。训练只用
+本地 snapshot 和 lock，不跟随远端 `main`。本地 revision 不需要与第一次投稿时
+完全相同，但同一个三 seed 实验组必须使用同一 lock。
+
+`qwen3_32b_base` 使用 4-bit，不能与 0.6B-14B 的非量化 scaling 曲线混合。
+LLaMA-2 与 Qwen2.5 alias 仅为 `paper/*` 兼容保留。
 
 ## English
 
-Model weights are not committed to Git and are never downloaded implicitly by
-a training command. Install the repository, authenticate with Hugging Face
-when needed, and run:
+Weights are Git-ignored and are never downloaded by training. The table above
+defines the Qwen3 Dense Base aliases. Download and verify only the snapshots
+needed for a scheduled recipe.
 
-```powershell
-$env:HF_TOKEN = "your-token"
-python model/download.py llama2_7b_hf
-python model/verify.py llama2_7b_hf
-```
+Without `--revision`, the downloader resolves the current official revision to
+an immutable commit and records the commit, file sizes, and SHA-256 hashes in
+`model/lock.json`. All seeds in one comparison must use the same lock. Exact
+identity with the first-submission snapshot is not claimed or required.
 
-Available aliases are `llama2_7b_hf`, `qwen2_5_1_5b`,
-`qwen2_5_3b_instruct`, and `qwen2_5_32b`. The downloader resolves the official
-revision once and records its commit and file checksums in local
-`model/lock.json`. Verification also checks architecture, hidden size, layer
-count, and tokenizer files. LLaMA-2 requires prior acceptance of Meta's
-license.
+Qwen3-32B is an optional 4-bit stress model and must not be aggregated with the
+unquantized 0.6B-14B scaling family. Legacy LLaMA-2/Qwen2.5 aliases remain only
+for the preserved `paper/*` recipes.
