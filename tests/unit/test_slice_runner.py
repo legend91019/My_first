@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.run_revision_slice import prepare_execution_cells
 from sfor_cl.runtime.slice_runner import (
     build_command,
     completed_cell_ids,
@@ -83,6 +84,19 @@ class SliceRunnerTest(unittest.TestCase):
         self.assertEqual(command[0], "/opt/env/bin/python")
         self.assertEqual(command[1:4], ["-m", "sfor_cl.cli", "run"])
         self.assertIn("experiment.variant=main_outcomes", command)
+
+    def test_main_execution_requires_a_selection_lock(self) -> None:
+        cells = select_cells(
+            "main",
+            model="qwen3_4b_base",
+            benchmark="standard_cl_4",
+            order="order_1",
+            seed=42,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.json"
+            with self.assertRaisesRegex(FileNotFoundError, "selection lock"):
+                prepare_execution_cells("main", cells, missing)
 
 
 if __name__ == "__main__":

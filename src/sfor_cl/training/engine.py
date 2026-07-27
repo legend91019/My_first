@@ -110,6 +110,7 @@ class ContinualEngine:
                     f"{runtime.planned_steps} for task {task_name}"
                 )
             self.strategy.after_task(self.context)
+            self.context.method_data["task_training_finished_at"] = time.perf_counter()
             self.callbacks.evaluate_stage(self.context)
             self.callbacks.save_stage(self.context)
         return self.context

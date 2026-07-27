@@ -25,7 +25,11 @@ from sfor_cl.models.factory import load_model_and_tokenizer
 from sfor_cl.probes.anchors import LayerInputCollector
 from sfor_cl.probes.recorder import ProbeRecorder
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
-from sfor_cl.runtime.validation_selection import validation_indices
+from sfor_cl.runtime.validation_selection import (
+    require_main_selection,
+    validation_indices,
+    validation_split_metadata,
+)
 from sfor_cl.subspaces.features import (
     HistoricalFeatureCollector,
     adaptive_historical_subspace,
@@ -279,7 +283,7 @@ def _collate(tokenizer: Any) -> Any:
 
 def _load_splits(
     config: RootConfig, tokenizer: Any
-) -> tuple[dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     try:
         from datasets import load_from_disk
         from torch.utils.data import DataLoader
@@ -289,11 +293,13 @@ def _load_splits(
         ) from exc
     train_loaders: dict[str, Any] = {}
     test_rows: dict[str, Any] = {}
+    validation_tasks: list[tuple[str, tuple[int, ...]]] = []
     for task_index, task in enumerate(config.benchmark.tasks):
         root = Path("data/prepared") / task.name
         train = load_from_disk(root / "train")
         if config.experiment.variant == "validation_only":
             selected = validation_indices(len(train), task_index=task_index)
+            validation_tasks.append((task.name, selected))
             selected_set = set(selected)
             test_rows[task.name] = train.select(selected)
             train = train.select(
@@ -310,7 +316,14 @@ def _load_splits(
             generator=generator,
             collate_fn=_collate(tokenizer),
         )
-    return train_loaders, test_rows
+    validation = (
+        validation_split_metadata(
+            tuple(validation_tasks), seed=42, fraction=0.1
+        )
+        if validation_tasks
+        else None
+    )
+    return train_loaders, test_rows, validation
 
 
 def _model_input_device(model: Any) -> Any:
@@ -400,6 +413,7 @@ def _evaluate_task(
 
 
 def run_experiment(config: RootConfig) -> int:
+    require_main_selection(config)
     preflight_assets(config)
     if is_reference_method(config.method.name):
         from sfor_cl.training.reference_runner import run_reference_experiment
@@ -421,7 +435,7 @@ def run_experiment(config: RootConfig) -> int:
     )
     if torch.cuda.is_available() and not hasattr(model, "hf_device_map"):
         model.to("cuda")
-    train_loaders, test_rows = _load_splits(config, tokenizer)
+    train_loaders, test_rows, validation = _load_splits(config, tokenizer)
     strategy: Any = create_method(config.method.name, config.method, seed=config.seed)
     replay_collate = _collate(tokenizer)
     run_config = asdict(config)
@@ -429,6 +443,19 @@ def run_experiment(config: RootConfig) -> int:
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
     )
     store.initialize()
+    if validation is not None:
+        store.update_manifest({"validation": validation})
+    if config.experiment.variant == "main_outcomes":
+        store.update_manifest(
+            {
+                "selection": {
+                    "selection_mode": config.experiment.selection_mode,
+                    "candidate_id": config.experiment.selection_candidate_id,
+                    "validation_config_hash": config.experiment.selection_config_hash,
+                    "validation_split_hash": config.experiment.validation_split_hash,
+                }
+            }
+        )
     hardware = {
         "cuda_available": torch.cuda.is_available(),
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
@@ -633,7 +660,7 @@ def run_experiment(config: RootConfig) -> int:
             configured_lr=config.trainer.learning_rate,
             initial_lr=context.method_data["task_initial_lr"],
             final_lr=float(context.optimizer.param_groups[0]["lr"]),
-            wall_time_seconds=time.perf_counter()
+            wall_time_seconds=context.method_data["task_training_finished_at"]
             - context.method_data["task_started_at"],
             peak_allocated_bytes=(
                 int(torch.cuda.max_memory_allocated())

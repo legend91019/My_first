@@ -41,3 +41,15 @@ batch size 8, task-local AdamW, and a task-local scheduler. Replay-5% replaces
 positions without adding optimizer steps. GORP's declared Adam-first-moment and
 full-Q/V projection is the sole optimizer exception. `classification_5` and
 TRACE remain separate practical benchmarks.
+
+Ten methods with method-specific hyperparameters are selected from four
+predeclared candidates on deterministic 10% training holdouts. SeqLoRA,
+Replay-5%, Projected LoRA, and SD-LoRA use fixed official/protocol values. A
+generated selection lock records the candidate, validation config hash, and
+shared split hash for every main-table run; test metrics cannot enter selection.
+
+Resource reporting separates training and evaluation wall time and derives
+GPU-hours from measured elapsed time and the actual visible GPU count. Each
+manifest also records GPU model and memory, precision, optimizer steps,
+training examples, trainable and stored parameters, peak allocated/reserved
+memory, auxiliary forwards, Fisher examples, and method-specific SVD costs.

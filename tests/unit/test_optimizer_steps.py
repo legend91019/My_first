@@ -163,6 +163,41 @@ class OptimizerStepTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "executed 1 task steps, expected 2"):
             engine.run()
 
+    def test_training_wall_time_stops_before_evaluation(self) -> None:
+        events: list[str] = []
+        observed: dict[str, float] = {}
+
+        def evaluate(context: object) -> None:
+            observed["started"] = context.method_data["task_started_at"]
+            observed["training_finished"] = context.method_data[
+                "task_training_finished_at"
+            ]
+            events.append("evaluate")
+
+        callbacks = EngineCallbacks(
+            batches=lambda task, epoch: (0,),
+            planned_steps=lambda task: 1,
+            build_task_runtime=lambda context, planned: TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events), planned
+            ),
+            loss=lambda task, batch: FakeLoss(events),
+            save_stage=lambda context: events.append("save"),
+            evaluate_stage=evaluate,
+        )
+        engine = ContinualEngine(
+            tasks=("task",),
+            strategy=RecordingStrategy(events),
+            callbacks=callbacks,
+            accumulation=1,
+            epochs=1,
+        )
+
+        engine.run()
+
+        self.assertGreaterEqual(observed["training_finished"], observed["started"])
+        self.assertLess(events.index("after_task"), events.index("evaluate"))
+        self.assertLess(events.index("evaluate"), events.index("save"))
+
 
 if __name__ == "__main__":
     unittest.main()

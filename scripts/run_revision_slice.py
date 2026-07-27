@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from sfor_cl.runtime.slice_runner import build_command, run_cells, select_cells
+from sfor_cl.runtime.validation_selection import apply_validation_selection_lock
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,11 +21,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--runs-root", type=Path, default=Path("runs"))
     parser.add_argument("--logs-root", type=Path, default=Path("logs"))
     parser.add_argument(
+        "--selection-lock",
+        type=Path,
+        default=Path("reports/validation_selection.json"),
+    )
+    parser.add_argument(
         "--execute",
         action="store_true",
         help="run cells; without this flag only print the selected commands",
     )
     return parser
+
+
+def prepare_execution_cells(recipe: str, cells: tuple, lock_path: Path) -> tuple:
+    if recipe.removeprefix("revision/") == "main":
+        return apply_validation_selection_lock(cells, lock_path)
+    return cells
 
 
 def main() -> int:
@@ -42,6 +54,7 @@ def main() -> int:
         for cell in cells:
             print(" ".join(build_command(cell, args.python_executable)))
         return 0
+    cells = prepare_execution_cells(args.recipe, cells, args.selection_lock)
     run_cells(
         cells,
         python_executable=args.python_executable,

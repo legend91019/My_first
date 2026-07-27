@@ -92,7 +92,26 @@ and baseline definitions; they are diagnostic only and must not be merged with
 the corrected table. The 252-cell fixed-total-rank sensitivity is scheduled
 separately and is not a prerequisite for the corrected primary table.
 
-`revision/all` expands 481 commands including pilot and screening cells. A
+After all 40 validation cells complete, freeze the selected candidates before
+starting any main-table cell:
+
+```bash
+python scripts/build_validation_selection.py \
+  --runs-root runs \
+  --output reports/validation_selection.json
+python scripts/run_revision_slice.py \
+  --recipe main \
+  --selection-lock reports/validation_selection.json \
+  --execute
+```
+
+The selection builder requires four complete canonical candidates per tunable
+method, finite validation AA, one shared deterministic split hash, and no test
+artifacts. Formal `main` execution refuses to start without a complete lock.
+The training runner repeats this check so direct CLI invocation cannot bypass
+the launcher gate. Dry-runs remain lock-free for protocol inspection.
+
+`revision/all` expands 849 commands including pilot and screening cells. A
 single per-task-reference cell trains five independently initialized copies,
 so raw cell count is not equivalent to training cost.
 

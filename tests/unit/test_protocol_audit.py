@@ -3,14 +3,21 @@ from pathlib import Path
 
 import pytest
 
+from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.methods.provenance import MAIN_PROVENANCE
 from sfor_cl.runtime.manifest import RunStore, config_hash
+from sfor_cl.runtime.revision_experiments import expand_revision_recipe
+from sfor_cl.runtime.slice_runner import select_cells
 from sfor_cl.runtime.validation_selection import (
     VALIDATION_GRIDS,
     CandidateResult,
+    apply_validation_selection_lock,
+    build_validation_selection_lock,
     fixed_official_selection,
+    require_main_selection,
     select_validation_candidate,
     validation_indices,
+    validation_split_metadata,
 )
 from sfor_cl.training.audit import ProtocolAudit, TaskAudit
 
@@ -130,3 +137,159 @@ def test_manifest_protocol_update_is_atomic_and_preserves_config_hash(
     assert manifest["protocol"]["wall_time_seconds"] == 12.5
     with pytest.raises(ValueError, match="config_hash"):
         store.update_manifest({"config_hash": "changed"})
+
+
+def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
+    tmp_path: Path,
+) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    validation_cells = expand_revision_recipe("baseline_validation")
+    for index, cell in enumerate(validation_cells):
+        run = runs / cell.cell_id
+        (run / "metrics").mkdir(parents=True)
+        method_values = {
+            override.removeprefix("method.").split("=", 1)[0]: float(
+                override.split("=", 1)[1]
+            )
+            for override in cell.overrides
+        }
+        resolved = {
+            "method": {"name": cell.method, **method_values},
+            "experiment": {
+                "variant": "validation_only",
+                "cell_id": cell.cell_id,
+            },
+        }
+        (run / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "status": "complete",
+                    "config_hash": config_hash(resolved),
+                    "validation": {
+                        "split_kind": "validation",
+                        "split_hash": "shared-split",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run / "resolved_config.yaml").write_text(
+            json.dumps(resolved),
+            encoding="utf-8",
+        )
+        candidate_index = index % 4
+        (run / "metrics" / "summary.json").write_text(
+            json.dumps({"aa": float(candidate_index)}), encoding="utf-8"
+        )
+
+    lock_path = tmp_path / "selection.json"
+    lock = build_validation_selection_lock(runs, lock_path)
+    main = select_cells(
+        "main",
+        model="qwen3_4b_base",
+        benchmark="standard_cl_4",
+        order="order_1",
+        seed=42,
+    )
+    selected = apply_validation_selection_lock(main, lock_path)
+
+    assert lock_path.is_file()
+    assert len(lock["methods"]) == 14
+    assert lock["methods"]["ewc"]["selection_mode"] == "validation_selected"
+    assert "method.ewc_lambda=10000.0" in next(
+        cell.overrides for cell in selected if cell.method == "ewc"
+    )
+    assert "experiment.selection_mode=fixed_official" in next(
+        cell.overrides for cell in selected if cell.method == "seq_lora"
+    )
+    ewc = next(cell for cell in selected if cell.method == "ewc")
+    assert 'experiment.selection_candidate_id="3"' in ewc.overrides
+    assert any(
+        override.startswith("experiment.selection_config_hash=")
+        for override in ewc.overrides
+    )
+    assert 'experiment.validation_split_hash="shared-split"' in ewc.overrides
+
+    selected_config = compose_paper_config(ewc.command().split()[4:])
+    assert isinstance(selected_config.experiment.selection_candidate_id, str)
+    assert isinstance(selected_config.experiment.selection_config_hash, str)
+    assert isinstance(selected_config.experiment.validation_split_hash, str)
+    require_main_selection(selected_config)
+
+
+def test_main_selection_lock_rejects_missing_or_incomplete_files(
+    tmp_path: Path,
+) -> None:
+    cells = select_cells(
+        "main",
+        model="qwen3_4b_base",
+        benchmark="standard_cl_4",
+        order="order_1",
+        seed=42,
+    )
+    with pytest.raises(FileNotFoundError, match="selection lock"):
+        apply_validation_selection_lock(cells, tmp_path / "missing.json")
+    incomplete = tmp_path / "incomplete.json"
+    incomplete.write_text(json.dumps({"schema_version": 1, "methods": {}}))
+    with pytest.raises(ValueError, match="all 14"):
+        apply_validation_selection_lock(cells, incomplete)
+
+
+def test_validation_lock_rejects_incomplete_and_nonfinite_candidate_runs(
+    tmp_path: Path,
+) -> None:
+    runs = tmp_path / "runs"
+    run = runs / "candidate"
+    (run / "metrics").mkdir(parents=True)
+    resolved = {
+        "method": {"name": "ewc", "ewc_lambda": 10.0},
+        "experiment": {"variant": "validation_only", "cell_id": "candidate"},
+    }
+    (run / "resolved_config.yaml").write_text(json.dumps(resolved), encoding="utf-8")
+    (run / "manifest.json").write_text(
+        json.dumps(
+            {
+                "status": "complete",
+                "config_hash": config_hash(resolved),
+                "validation": {
+                    "split_kind": "validation",
+                    "split_hash": "split",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run / "metrics" / "summary.json").write_text(
+        json.dumps({"aa": float("nan")}), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="finite"):
+        build_validation_selection_lock(runs, tmp_path / "selection.json")
+
+
+def test_main_runner_requires_audited_selection_metadata() -> None:
+    config = compose_paper_config(
+        [
+            "experiment=revision/main",
+            "method=ewc",
+            "experiment.variant=main_outcomes",
+        ]
+    )
+    with pytest.raises(ValueError, match="selection lock"):
+        require_main_selection(config)
+
+
+def test_validation_split_metadata_hashes_task_names_and_indices() -> None:
+    first = validation_split_metadata(
+        (("task_a", (1, 3)), ("task_b", (0, 2))), seed=42, fraction=0.1
+    )
+    second = validation_split_metadata(
+        (("task_a", (1, 3)), ("task_b", (0, 2))), seed=42, fraction=0.1
+    )
+    changed = validation_split_metadata(
+        (("task_a", (1, 3)), ("task_b", (0, 1))), seed=42, fraction=0.1
+    )
+    assert first == second
+    assert first["split_kind"] == "validation"
+    assert first["split_hash"] != changed["split_hash"]

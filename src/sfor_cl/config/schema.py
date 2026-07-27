@@ -124,6 +124,10 @@ class ExperimentConfig:
     cell_id: str = ""
     paper_run: bool = True
     output_root: str = "runs"
+    selection_mode: str = ""
+    selection_candidate_id: str = ""
+    selection_config_hash: str = ""
+    validation_split_hash: str = ""
 
 
 @dataclass(frozen=True, slots=True)
