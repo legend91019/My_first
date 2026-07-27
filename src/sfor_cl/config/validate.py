@@ -24,6 +24,7 @@ REGISTERED_METHODS = frozenset(
         "sfor",
         "mature_sfor",
         "sd_lora",
+        "inflora",
     }
 )
 
@@ -59,6 +60,15 @@ def validate_config(config: RootConfig) -> None:
         errors.append("N-LoRA effective-update L1 weight must be non-negative")
     if not 0.0 < method.sd_gate_initial <= 1.0:
         errors.append("SD-LoRA gate initialization must be in (0, 1]")
+    if not (
+        0.0
+        < method.inflora_lambda_start
+        <= method.inflora_lambda_end
+        <= 1.0
+    ):
+        errors.append("InfLoRA thresholds require 0 < start <= end <= 1")
+    if method.inflora_feature_samples <= 0:
+        errors.append("InfLoRA feature sample budget must be positive")
     if not (
         0.0
         <= method.svd_minimum_retention_ratio

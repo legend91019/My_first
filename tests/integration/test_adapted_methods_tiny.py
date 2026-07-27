@@ -5,6 +5,7 @@ from torch import nn
 
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.models.adapters import PeftLoraHandle
+from sfor_cl.training.runner import collect_masked_task_features
 from tests.unit.test_sd_lora import TinyPeftLayer
 
 
@@ -58,3 +59,50 @@ def test_sd_lora_two_task_step_trains_current_block_and_gates_only() -> None:
     assert torch.equal(current.a[:1], historical_a)
     assert torch.equal(current.b[:, :1], historical_b)
     strategy.after_task(context)
+
+
+class _FeatureModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.q_proj = TinyPeftLayer(rank=1)
+        self.forward_modes: list[tuple[bool, bool]] = []
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+        labels: torch.Tensor,
+    ) -> torch.Tensor:
+        del attention_mask, labels
+        self.forward_modes.append((self.training, torch.is_grad_enabled()))
+        return self.q_proj(input_ids.float())
+
+
+def test_inflora_feature_pass_is_masked_bounded_eval_and_no_grad() -> None:
+    model = _FeatureModel()
+    dataset = [
+        {
+            "input_ids": torch.tensor([[1.0, 0.0], [0.0, 1.0], [99.0, 99.0]]),
+            "attention_mask": torch.tensor([1, 1, 0]),
+            "labels": torch.tensor([0, 0, -100]),
+        }
+    ]
+
+    def collate(rows: list[dict[str, torch.Tensor]]) -> dict[str, torch.Tensor]:
+        return {name: torch.stack([row[name] for row in rows]) for name in rows[0]}
+
+    features, forwards = collect_masked_task_features(
+        model,
+        dataset,
+        collate,
+        batch_size=1,
+        sample_budget=2,
+        device=torch.device("cpu"),
+    )
+
+    assert forwards == 1
+    torch.testing.assert_close(
+        torch.from_numpy(features["q_proj"]), dataset[0]["input_ids"][:2]
+    )
+    assert model.forward_modes == [(False, False)]
+    assert model.training

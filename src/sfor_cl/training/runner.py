@@ -142,6 +142,54 @@ def estimate_diagonal_fisher(
     )
 
 
+def collect_masked_task_features(
+    model: Any,
+    dataset: Any,
+    collate: Any,
+    *,
+    batch_size: int,
+    sample_budget: int,
+    device: Any,
+) -> tuple[dict[str, np.ndarray], int]:
+    import torch
+    from torch.utils.data import DataLoader
+
+    handles = list(iter_peft_lora_handles(model))
+    collector = HistoricalFeatureCollector(sample_budget)
+    collector.attach(handles)
+    loader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        collate_fn=collate,
+    )
+    forward_count = 0
+    was_training = model.training
+    model.eval()
+    try:
+        with torch.no_grad():
+            for batch in loader:
+                moved = {name: value.to(device) for name, value in batch.items()}
+                collector.set_attention_mask(moved["attention_mask"])
+                try:
+                    model(**moved)
+                finally:
+                    collector.set_attention_mask(None)
+                forward_count += 1
+                if collector.reached_budget([handle.name for handle in handles]):
+                    break
+    finally:
+        collector.remove_hooks()
+        model.train(was_training)
+    features: dict[str, np.ndarray] = {}
+    for handle in handles:
+        chunks = collector.samples.get(handle.name, [])
+        if not chunks:
+            raise RuntimeError(f"no masked task features captured for {handle.name}")
+        features[handle.name] = torch.cat(chunks, dim=0).numpy()
+    return features, forward_count
+
+
 def preflight_assets(config: RootConfig) -> None:
     model_lock = Path("model/lock.json")
     if not model_lock.is_file():
@@ -730,6 +778,26 @@ def run_experiment(config: RootConfig) -> int:
             train_loaders[task].dataset[index]
             for index in range(len(train_loaders[task].dataset))
         )
+    if config.method.name == "inflora":
+        engine.context.method_data["total_tasks"] = len(tasks)
+        engine.context.method_data["inflora_auxiliary_forwards"] = 0
+
+        def collect_task_features(task_name: str, phase: str) -> dict[str, np.ndarray]:
+            features, forwards = collect_masked_task_features(
+                model,
+                train_loaders[task_name].dataset,
+                replay_collate,
+                batch_size=config.trainer.micro_batch_size,
+                sample_budget=config.method.inflora_feature_samples,
+                device=_model_input_device(model),
+            )
+            engine.context.method_data["inflora_auxiliary_forwards"] += forwards
+            engine.context.method_data.setdefault("inflora_feature_passes", []).append(
+                {"task": task_name, "phase": phase, "forwards": forwards}
+            )
+            return features
+
+        engine.context.method_data["task_feature_collector"] = collect_task_features
     engine.run()
     probes.write(store.root / "probes" / "steps.parquet")
     stage_probes.write(store.root / "probes" / "stages.parquet")

@@ -89,6 +89,11 @@ class HistoricalFeatureCollector:
         self.samples.setdefault(name, []).append(values.float().cpu())
         self._task_counts[name] = self._task_counts.get(name, 0) + values.shape[0]
 
+    def reached_budget(self, names: list[str]) -> bool:
+        return all(
+            self._task_counts.get(name, 0) >= self.sample_budget for name in names
+        )
+
     def attach(self, handles: list[Any]) -> None:
         self.remove_hooks()
         self._task_counts = {handle.name: 0 for handle in handles}

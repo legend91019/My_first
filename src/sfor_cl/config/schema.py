@@ -59,6 +59,9 @@ class MethodConfig:
     svd_target_retention_ratio: float = 0.8
     svd_sample_budget: int = 128
     sd_gate_initial: float = 0.8
+    inflora_lambda_start: float = 0.95
+    inflora_lambda_end: float = 0.97
+    inflora_feature_samples: int = 256
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",

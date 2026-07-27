@@ -5,6 +5,7 @@ from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.ewc import EwcStrategy
 from sfor_cl.methods.inc_lora import IncLoraStrategy
+from sfor_cl.methods.inflora import InfLoraStrategy
 from sfor_cl.methods.lwf import LwfStrategy
 from sfor_cl.methods.mature_sfor import MatureSforStrategy
 from sfor_cl.methods.n_lora import NLoraStrategy
@@ -25,6 +26,7 @@ METHODS: dict[str, Callable[[], object]] = {
     "seqft": SeqFtStrategy,
     "seq_lora": SeqLoraStrategy,
     "inc_lora": IncLoraStrategy,
+    "inflora": InfLoraStrategy,
     "replay": ReplayStrategy,
     "replay_5pct": ReplayStrategy,
     "lwf": LwfStrategy,
@@ -90,6 +92,12 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
             return SdLoraStrategy(
                 base_rank=config.rank,
                 gate_initial=config.sd_gate_initial,
+            )
+        if name == "inflora":
+            return InfLoraStrategy(
+                rank=config.rank,
+                lambda_start=config.inflora_lambda_start,
+                lambda_end=config.inflora_lambda_end,
             )
         if name == "adaptive_svd_ft":
             return AdaptiveSvdFtStrategy(
