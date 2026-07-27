@@ -55,6 +55,45 @@ class DocumentationSmokeTest(unittest.TestCase):
                 self.assertIn("## English", text)
                 self.assertRegex(text, re.compile(r"[\u4e00-\u9fff]"))
 
+    def test_corrected_main_protocol_and_resource_reporting_are_documented(
+        self,
+    ) -> None:
+        protocol = Path("docs/standard_protocol.md").read_text(encoding="utf-8")
+        experiments = Path("docs/revision_experiments.md").read_text(
+            encoding="utf-8"
+        )
+        lineage = Path("docs/baseline_lineage.md").read_text(encoding="utf-8")
+        methods = Path("docs/methods.md").read_text(encoding="utf-8")
+        combined = "\n".join((protocol, experiments, lineage, methods))
+
+        for token in (
+            "14 methods",
+            "40 validation cells",
+            "252 main-table cells",
+            "old 180-cell",
+            "training wall time",
+            "evaluation wall time",
+            "GPU-hours",
+            "peak allocated",
+            "auxiliary forwards",
+            "causal-LM adaptation",
+            "Projected LoRA + BSR",
+            "O-LoRA + BSR",
+            "SD-LoRA + BSR",
+        ):
+            self.assertIn(token, combined)
+        self.assertIn("e08b00edd54f2f10cf2f9826eae7d44fdcb6354b", lineage)
+        self.assertIn("8bacded6eb44786db071f66fb90a87dd660d94ea", lineage)
+        self.assertIn("df4e74efe589ca1aa872d3843315ab6851192cf3", lineage)
+        self.assertIn("07117e1fc4a5f5ad9308a815a42cee8f46502dc8", lineage)
+        self.assertIn("7301afe5f0e3ef68461fda4b0d103dd83b2b6277", lineage)
+        self.assertIn("sum(abs(A_old @ A_new.T))", lineage)
+        self.assertIn("L1(scale * B_new @ A_new)", lineage)
+        self.assertIn("lambda / 2", lineage)
+        self.assertIn("fixed-total-rank sensitivity", experiments)
+        self.assertIn("must not be merged", experiments)
+        self.assertNotIn("IncLoRA is InfLoRA", combined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,9 +7,11 @@
 | Revision recipe | 单元数 | 目的 | 对应原论文 |
 | --- | ---: | --- | --- |
 | `pilot` | 3 | 0.6B、单 seed，验证端到端生命周期 | 新增预检 |
-| `screening` | 10 | 4B、单 seed，淘汰明显失效配置 | 新增预检 |
+| `screening` | 14 | 4B、单 seed，验证全部主表方法 | 新增预检 |
+| `baseline_validation` | 40 | 10 个可调方法各 4 个候选，仅用训练集 holdout | 公平调参 |
 | `references` | 36 | 单任务 LoRA 与联合 LoRA reference，含与主表匹配的 `standard_cl_4` | 新增；用于 Intransigence |
-| `main` | 180 | 4B/8B、三种 order、十种方法、三 seed | 重做原主结果表 |
+| `main` | 252 | 4B/8B、三种 order、14 种方法、三 seed | 修正后的主结果表 |
+| `fixed_total_rank` | 252 | task-block 总 rank 匹配敏感性 | 独立敏感性分析 |
 | `mechanism` | 9 | 4B TRACE，高频真实更新与旧任务伤害 probe | 替换并扩展原 Figure 2 |
 | `ablation` | 84 | 分离 freeze-B、gradient projection、WRP、expansion | 重做原 Table 12 |
 | `stability_plasticity` | 0 | 从 `main + references` 画 LA/BWT 与 -I/BWT | 替换原 Figure 6 |
@@ -19,7 +21,7 @@
 | `full_references` | 12 | 单任务/联合 full-FT reference | 新增上界 |
 | `sculpting_baseline` | 12 | SeqFT 对 Adaptive SVD | 新增直接来源基线 |
 
-`revision/all` 当前展开 481 个命令，其中包含 pilot 与 screening。单任务 reference
+`revision/all` 当前展开 849 个命令，其中包含 pilot、screening、validation 和敏感性实验。单任务 reference
 的一个 cell 内部会从相同基础模型分别训练五次，因此不能把 cell 数直接当作等价
 训练次数。
 
@@ -68,6 +70,11 @@ wall_days  = sum(cell_hours) / (24 * usable_gpu_count * utilization)
 
 建议利用率按 0.75-0.85 估计，不按理论 100% 计算。
 
+正式 manifest 分开记录 training wall time 与 evaluation wall time，并记录 GPU 型号、
+数量、可见设备、精度、总显存、peak allocated/peak reserved、optimizer steps、训练样本、
+当前可训练/累计存储参数，以及 auxiliary forwards、Fisher 样本、SVD 次数与 GORP 矩阵
+规模。GPU-hours 由实测总时间乘实际 GPU 数计算，不能用理论峰值替代。
+
 ## English
 
 ### Groups and Paper Mapping
@@ -76,6 +83,14 @@ The revision separates pipeline validation, matched `standard_cl_4` references, 
 mechanism evidence, ablations, scaling, long-horizon behavior, capacity, and
 full-parameter controls. The table above is normative; the matching auditable
 files are under `configs/experiment/revision/`.
+
+Hyperparameter selection contains 40 validation cells: four candidates for
+each of ten tunable methods, using deterministic training holdouts only. The
+corrected primary grid contains 252 main-table cells: 14 methods x 2 models x
+3 orders x 3 seeds. The old 180-cell results used the previous shared scheduler
+and baseline definitions; they are diagnostic only and must not be merged with
+the corrected table. The 252-cell fixed-total-rank sensitivity is scheduled
+separately and is not a prerequisite for the corrected primary table.
 
 `revision/all` expands 481 commands including pilot and screening cells. A
 single per-task-reference cell trains five independently initialized copies,
@@ -102,3 +117,11 @@ Before measuring the pilot, budget roughly 4-7 weeks on one A100 80GB or
 6-10 week plan and may not fit the 4B full-FT controls without memory-saving
 changes. Replace these ranges with measured training and generation throughput
 after pilot completion.
+
+Each run reports training wall time and evaluation wall time separately, plus
+GPU-hours, GPU model/count/visibility, precision, total memory, peak allocated
+and reserved memory, optimizer steps, examples, trainable/stored parameters,
+auxiliary forwards, Fisher examples, and SVD costs. GORP additionally reports
+full-rank versus low-rank trainable parameters, SVD duration, ranks, shapes,
+and peak matrix size. Final scheduling estimates must use measured family-level
+pilots rather than speculative peak-throughput figures.

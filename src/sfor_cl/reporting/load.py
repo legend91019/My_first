@@ -41,7 +41,16 @@ def load_runs(root: Path) -> list[dict[str, Any]]:
         if not summary_path.exists():
             continue
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        rows.append({"run_id": run_root.name, **_config_axes(config), **summary})
+        rows.append(
+            {
+                "run_id": run_root.name,
+                **_config_axes(config),
+                **summary,
+                "provenance": manifest.get("provenance", {}),
+                "protocol": manifest.get("protocol", {}),
+                "resource_costs": manifest.get("resource_costs", {}),
+            }
+        )
     return rows
 
 

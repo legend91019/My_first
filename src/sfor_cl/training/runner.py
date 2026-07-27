@@ -569,6 +569,20 @@ def run_experiment(config: RootConfig) -> int:
         if config.method.name == "ewc" and strategy.states:
             fisher_examples = strategy.states[-1].sample_count
         violations = getattr(strategy, "last_wrp_violations", {})
+        method_resources: dict[str, Any] = {}
+        if config.method.name == "gorp":
+            trainable = context.method_data.get("gorp_trainable_parameters", {})
+            latest_svd = gorp_svd[-1] if gorp_svd else {}
+            method_resources = {
+                "gorp_full_rank_parameters": int(trainable.get("full_rank", 0)),
+                "gorp_low_rank_parameters": int(trainable.get("low_rank", 0)),
+                "gorp_svd_seconds": float(latest_svd.get("duration_seconds", 0.0)),
+                "gorp_peak_matrix_elements": int(
+                    latest_svd.get("peak_elements", 0)
+                ),
+                "gorp_svd_shapes": list(latest_svd.get("shapes", [])),
+                "gorp_svd_ranks": dict(latest_svd.get("ranks", {})),
+            }
         task_audit = TaskAudit(
             task_name=context.task_name,
             task_index=context.task_index,
@@ -599,6 +613,7 @@ def run_experiment(config: RootConfig) -> int:
             auxiliary_forwards=context.method_data.get("inflora_auxiliary_forwards", 0)
             - context.method_data.get("task_auxiliary_start", 0),
             svd_count=(gorp_svd[-1]["count"] if gorp_svd else 0),
+            method_resources=method_resources,
             loss_components={"ce": float(sum(losses) / len(losses)) if losses else 0.0},
             history_unchanged=True,
             wrp_post_violation=max(

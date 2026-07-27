@@ -35,7 +35,21 @@ class ReportingTest(unittest.TestCase):
             run = Path(directory) / "run"
             (run / "metrics").mkdir(parents=True)
             (run / "manifest.json").write_text(
-                json.dumps({"status": "complete"}), encoding="utf-8"
+                json.dumps(
+                    {
+                        "status": "complete",
+                        "provenance": {
+                            "label": "SFOR (Projected LoRA + BSR)",
+                            "commit": "v2",
+                            "adaptation": "exact_or_protocol",
+                        },
+                        "protocol": {"method": "sfor", "tasks": []},
+                        "resource_costs": {
+                            "hardware": {"gpu_name": "A100", "gpu_count": 1}
+                        },
+                    }
+                ),
+                encoding="utf-8",
             )
             (run / "resolved_config.yaml").write_text(
                 json.dumps(
@@ -60,6 +74,9 @@ class ReportingTest(unittest.TestCase):
             self.assertEqual(row["method"], "sfor")
             self.assertEqual(row["order"], "order_1")
             self.assertEqual(row["k_layer"], 20)
+            self.assertEqual(row["provenance"]["commit"], "v2")
+            self.assertEqual(row["protocol"]["method"], "sfor")
+            self.assertEqual(row["resource_costs"]["hardware"]["gpu_name"], "A100")
 
 
 if __name__ == "__main__":

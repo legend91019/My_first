@@ -22,6 +22,7 @@ class TaskAudit:
     fisher_examples: int = 0
     auxiliary_forwards: int = 0
     svd_count: int = 0
+    method_resources: dict[str, Any] = field(default_factory=dict)
     loss_components: dict[str, float] = field(default_factory=dict)
     history_unchanged: bool = True
     wrp_post_violation: float = 0.0
@@ -53,6 +54,13 @@ class ProtocolAudit:
         )
         if any(value < 0 for value in counts):
             raise ValueError("protocol resource counts cannot be negative")
+        if any(
+            not math.isfinite(value) or value < 0
+            for value in _numeric_values(task.method_resources)
+        ):
+            raise ValueError(
+                "method resource measurements must be finite and non-negative"
+            )
         if not all(
             math.isfinite(value)
             for value in (
@@ -77,3 +85,15 @@ class ProtocolAudit:
 
     def to_dict(self) -> dict[str, Any]:
         return {"method": self.method, "tasks": [task.to_dict() for task in self.tasks]}
+
+
+def _numeric_values(value: Any) -> list[float]:
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [float(value)]
+    if isinstance(value, dict):
+        return [item for nested in value.values() for item in _numeric_values(nested)]
+    if isinstance(value, (list, tuple)):
+        return [item for nested in value for item in _numeric_values(nested)]
+    return []

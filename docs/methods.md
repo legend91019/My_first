@@ -17,6 +17,9 @@ EWC 保存并累加所有历史任务的 Fisher 约束，而不是只覆盖保�
 - `seq_lora` 是无保护 sequential **LoRA**。
 - `projected_lora` 是历史 Base SVD 的准确命名：投影 A gradient，B 保持可训练。
 - `adaptive_svd_ft` 是 Sculpting 的 full-parameter 双侧 SVD 投影，不是 Base SVD。
+- `sd_lora`、`inflora`、`cl_lora` 是保留原方法核心机制的 causal-LM adaptation。
+- `gorp` 同时训练选定 full Q/V 权重与低秩因子，并使用 Adam 一阶矩投影。
+- `sfor` 是 Projected LoRA + BSR；另有 O-LoRA + BSR 与 SD-LoRA + BSR。
 
 SFOR 在 Task 1 联合训练 A/B，之后冻结 B。对历史右奇异核心：
 
@@ -46,6 +49,11 @@ than overwriting all but the most recent task.
 `seqft` is sequential full fine-tuning, while `seq_lora` is sequential LoRA.
 `projected_lora` is the renamed historical Base SVD LoRA baseline;
 `adaptive_svd_ft` is the separate full-parameter Sculpting baseline.
+
+The main table has 14 methods. SD-LoRA, InfLoRA, and CL-LoRA are explicit
+causal-LM adaptations. GORP trains selected full Q/V weights together with its
+low-rank factors. SFOR is Projected LoRA + BSR, with O-LoRA + BSR and SD-LoRA
++ BSR testing whether the repair layer transfers across host mechanisms.
 
 SFOR jointly trains A/B on Task 1, freezes B afterward, projects A gradients,
 and applies WRP once per real optimizer update. Mature SFOR preserves the

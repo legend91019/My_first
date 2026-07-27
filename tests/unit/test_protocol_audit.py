@@ -34,6 +34,7 @@ def _task(**overrides: object) -> TaskAudit:
         "fisher_examples": 0,
         "auxiliary_forwards": 0,
         "svd_count": 0,
+        "method_resources": {},
         "loss_components": {"ce": 1.0},
         "history_unchanged": True,
         "wrp_post_violation": 0.0,
@@ -62,6 +63,11 @@ def test_main_provenance_is_complete_and_marks_adaptations() -> None:
         ("ewc", _task(fisher_examples=99), "Fisher"),
         ("seq_lora", _task(wall_time_seconds=0.0), "wall time"),
         ("seq_lora", _task(peak_allocated_bytes=-1), "memory"),
+        (
+            "gorp",
+            _task(method_resources={"gorp_svd_seconds": -1.0}),
+            "method resource",
+        ),
     ],
 )
 def test_protocol_audit_rejects_budget_and_resource_mismatches(

@@ -14,14 +14,15 @@
 `yahoo_answers_topics` 和 `ag_news`。每个任务固定选择 2,000 个训练样本和
 500 个测试样本，数据划分 seed 为 42；模型随机 seed 为 42、2026、38。
 
-完整主表是 Qwen3-4B/8B、三种 order、三种 seed 与十种可执行方法的笛卡尔积。
-先运行 Qwen3-4B、Order 1、seed 42 进行接口和超参数筛查，筛查设置锁定后才扩展
-到其他 order、seed 和 8B。`classification_5` 与 TRACE 保留为独立的实用性实验，
-不得与标准表合并。
+完整主表包含 14 种方法、Qwen3-4B/8B、三种 order 和三种 seed，共 252 个 cell；
+每个模型各 126 个。方法依次为 SeqLoRA、Replay-5%、LwF、EWC、Projected LoRA、
+O-LoRA、N-LoRA、SD-LoRA、InfLoRA、CL-LoRA、GORP、SFOR、O-LoRA + BSR 和
+SD-LoRA + BSR。SD-LoRA、InfLoRA 和 CL-LoRA 明确标为 causal-LM adaptation。
 
-GORP 与 OLieRA 暂不伪装成普通 LoRA strategy：前者需要 Adam 一阶矩驱动的全参数
-梯度子空间，后者需要乘法权重更新。只有在实现并测试相应优化器/模型权重 hook 后，
-才能以论文方法名进入主表。
+所有方法使用 rank 8、alpha 16、dropout 0.05、Q/V target、1 epoch、有效 batch 8，
+并在每个任务重新创建相同 AdamW 与 scheduler。Replay-5% 替换 5% 训练位置而不增加
+optimizer step。GORP 仅保留论文规定的 Adam 一阶矩与 full Q/V 投影例外。
+`classification_5` 与 TRACE 保留为独立实验，不得与标准表合并。
 
 ## English
 
@@ -31,12 +32,12 @@ map to the dataset identifiers `dbpedia_14`, `amazon_polarity`,
 `yahoo_answers_topics`, and `ag_news`.
 
 Each task uses a deterministic 2,000/500 train/test selection with split seed
-42. Model seeds are 42, 2026, and 38. The full main grid crosses Qwen3-4B/8B,
-three task orders, three seeds, and ten executable methods. Qwen3-4B Order 1
-seed 42 is the screening slice; settings are locked before expanding to the
-remaining orders, seeds, and Qwen3-8B.
+42. Model seeds are 42, 2026, and 38. The corrected grid has 14 methods across
+Qwen3-4B/8B, three task orders, and three seeds: 252 main-table cells, or 126
+per model. SD-LoRA, InfLoRA, and CL-LoRA are labeled causal-LM adaptations.
 
-`classification_5` and TRACE remain separate practical benchmarks. GORP and
-OLieRA are not represented by renamed adapter-only approximations: their
-published algorithms require optimizer/model hooks that must be implemented
-and tested before those names can enter the main result table.
+All rows share rank 8, alpha 16, dropout 0.05, Q/V targets, one epoch, effective
+batch size 8, task-local AdamW, and a task-local scheduler. Replay-5% replaces
+positions without adding optimizer steps. GORP's declared Adam-first-moment and
+full-Q/V projection is the sole optimizer exception. `classification_5` and
+TRACE remain separate practical benchmarks.
