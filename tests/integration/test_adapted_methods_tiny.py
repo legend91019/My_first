@@ -3,8 +3,10 @@ from types import SimpleNamespace
 import torch
 from torch import nn
 
+from sfor_cl.methods.cl_lora import ClLoraStrategy
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.models.adapters import PeftLoraHandle
+from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.runner import collect_masked_task_features
 from tests.unit.test_sd_lora import TinyPeftLayer
 
@@ -106,3 +108,94 @@ def test_inflora_feature_pass_is_masked_bounded_eval_and_no_grad() -> None:
     )
     assert model.forward_modes == [(False, False)]
     assert model.training
+
+
+class _ClAttention(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.q_proj = TinyPeftLayer(rank=1)
+        self.v_proj = TinyPeftLayer(rank=1)
+
+
+class _ClBlock(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.self_attn = _ClAttention()
+
+
+class _TinyClModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.model = nn.Module()
+        self.model.layers = nn.ModuleList([_ClBlock(), _ClBlock()])
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        result = values
+        for block in self.model.layers:
+            result = block.self_attn.q_proj(result) + block.self_attn.v_proj(result)
+        return result
+
+
+class _CountingSgd(torch.optim.SGD):
+    def __init__(self, parameters: object) -> None:
+        super().__init__(parameters, lr=0.1)
+        self.steps = 0
+
+    def step(self, closure: object = None) -> object:
+        self.steps += 1
+        return super().step(closure)
+
+
+def test_cl_lora_two_task_engine_uses_one_step_per_accumulation_group() -> None:
+    model = _TinyClModel()
+    strategy = ClLoraStrategy(rank=1, seed=7)
+    optimizers: list[_CountingSgd] = []
+
+    def build_runtime(context: object, planned_steps: int) -> TaskRuntime:
+        optimizer = _CountingSgd(
+            parameter
+            for parameter in context.model.parameters()
+            if parameter.requires_grad
+        )
+        optimizers.append(optimizer)
+        return TaskRuntime(optimizer, _NoOpScheduler(), planned_steps)
+
+    def loss(task: str, batch: object) -> torch.Tensor:
+        del task, batch
+        result = model(torch.tensor([[1.0, 2.0]])).sum()
+        if engine.context.task_index > 0:
+            general_b = PeftLoraHandle(
+                "model.layers.0.self_attn.q_proj",
+                model.model.layers[0].self_attn.q_proj,
+            ).b
+            engine.context.method_data["distillation_loss"] = (
+                lambda temperature: general_b.square().sum()
+            )
+        return result
+
+    callbacks = EngineCallbacks(
+        batches=lambda task, epoch: (None, None),
+        planned_steps=lambda task: 1,
+        build_task_runtime=build_runtime,
+        loss=loss,
+        save_stage=lambda context: None,
+        evaluate_stage=lambda context: None,
+    )
+    engine = ContinualEngine(
+        tasks=("task_a", "task_b"),
+        strategy=strategy,
+        callbacks=callbacks,
+        accumulation=2,
+        epochs=1,
+        model=model,
+    )
+
+    context = engine.run()
+
+    assert [optimizer.steps for optimizer in optimizers] == [1, 1]
+    assert context.sequence_optimizer_step == 2
+
+
+class _NoOpScheduler:
+    def step(self) -> None:
+        pass

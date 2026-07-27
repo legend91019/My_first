@@ -51,11 +51,14 @@ class TaskBlockManager:
         task_index: int,
         rank: int,
         initializer: BlockInitializer,
+        handle_names: set[str] | None = None,
     ) -> None:
         if rank <= 0:
             raise ValueError("task block rank must be positive")
         self.remove_hooks()
         for handle in iter_peft_lora_handles(model):
+            if handle_names is not None and handle.name not in handle_names:
+                continue
             spans = self.spans.setdefault(handle.name, [])
             if len(spans) != task_index:
                 raise RuntimeError(

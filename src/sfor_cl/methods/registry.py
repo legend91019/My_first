@@ -3,6 +3,7 @@ from typing import Any
 
 from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
+from sfor_cl.methods.cl_lora import ClLoraStrategy
 from sfor_cl.methods.ewc import EwcStrategy
 from sfor_cl.methods.inc_lora import IncLoraStrategy
 from sfor_cl.methods.inflora import InfLoraStrategy
@@ -43,6 +44,7 @@ METHODS: dict[str, Callable[[], object]] = {
     "sfor": SforStrategy,
     "mature_sfor": MatureSforStrategy,
     "sd_lora": SdLoraStrategy,
+    "cl_lora": ClLoraStrategy,
 }
 
 
@@ -98,6 +100,16 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 rank=config.rank,
                 lambda_start=config.inflora_lambda_start,
                 lambda_end=config.inflora_lambda_end,
+            )
+        if name == "cl_lora":
+            return ClLoraStrategy(
+                rank=config.rank,
+                temperature=config.cl_lora_temperature,
+                kd_weight=config.cl_lora_kd_weight,
+                specific_orthogonality_weight=(
+                    config.cl_lora_specific_orthogonality_weight
+                ),
+                seed=seed,
             )
         if name == "adaptive_svd_ft":
             return AdaptiveSvdFtStrategy(

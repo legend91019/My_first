@@ -62,6 +62,9 @@ class MethodConfig:
     inflora_lambda_start: float = 0.95
     inflora_lambda_end: float = 0.97
     inflora_feature_samples: int = 256
+    cl_lora_temperature: float = 2.0
+    cl_lora_kd_weight: float = 5.0
+    cl_lora_specific_orthogonality_weight: float = 1e-4
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",

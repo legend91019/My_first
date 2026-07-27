@@ -25,6 +25,7 @@ REGISTERED_METHODS = frozenset(
         "mature_sfor",
         "sd_lora",
         "inflora",
+        "cl_lora",
     }
 )
 
@@ -69,6 +70,14 @@ def validate_config(config: RootConfig) -> None:
         errors.append("InfLoRA thresholds require 0 < start <= end <= 1")
     if method.inflora_feature_samples <= 0:
         errors.append("InfLoRA feature sample budget must be positive")
+    if method.name == "cl_lora" and set(method.target_modules) != {"q_proj", "v_proj"}:
+        errors.append("CL-LoRA requires Q/V-only target modules")
+    if method.cl_lora_temperature <= 0 or method.cl_lora_kd_weight < 0:
+        errors.append(
+            "CL-LoRA requires positive temperature and non-negative KD weight"
+        )
+    if method.cl_lora_specific_orthogonality_weight < 0:
+        errors.append("CL-LoRA orthogonality weight must be non-negative")
     if not (
         0.0
         <= method.svd_minimum_retention_ratio

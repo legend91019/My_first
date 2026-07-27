@@ -430,7 +430,10 @@ def run_experiment(config: RootConfig) -> int:
         finally:
             if collector is not None:
                 collector.set_attention_mask(None)
-        if config.method.name == "lwf" and engine.context.task_index > 0:
+        if (
+            config.method.name in {"lwf", "cl_lora"}
+            and engine.context.task_index > 0
+        ):
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
             distillation = masked_token_kl(
                 output.logits,
