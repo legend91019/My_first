@@ -5,6 +5,7 @@ from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.cl_lora import ClLoraStrategy
 from sfor_cl.methods.ewc import EwcStrategy
+from sfor_cl.methods.gorp import GorpStrategy
 from sfor_cl.methods.inc_lora import IncLoraStrategy
 from sfor_cl.methods.inflora import InfLoraStrategy
 from sfor_cl.methods.lwf import LwfStrategy
@@ -45,6 +46,7 @@ METHODS: dict[str, Callable[[], object]] = {
     "mature_sfor": MatureSforStrategy,
     "sd_lora": SdLoraStrategy,
     "cl_lora": ClLoraStrategy,
+    "gorp": GorpStrategy,
 }
 
 
@@ -111,6 +113,8 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 ),
                 seed=seed,
             )
+        if name == "gorp":
+            return GorpStrategy(energy=config.gorp_energy)
         if name == "adaptive_svd_ft":
             return AdaptiveSvdFtStrategy(
                 minimum_retention_ratio=config.svd_minimum_retention_ratio,

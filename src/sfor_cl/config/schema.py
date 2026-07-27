@@ -65,6 +65,7 @@ class MethodConfig:
     cl_lora_temperature: float = 2.0
     cl_lora_kd_weight: float = 5.0
     cl_lora_specific_orthogonality_weight: float = 1e-4
+    gorp_energy: float = 0.95
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",

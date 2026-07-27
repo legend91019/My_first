@@ -18,6 +18,8 @@ def load_model_and_tokenizer(
     precision: str = "bf16",
 ) -> tuple[Any, Any]:
     root = Path(model_config.local_root)
+    if method_config.name == "gorp" and model_config.quantization != "none":
+        raise ValueError("GORP requires an unquantized trainable Q/V base weight")
     snapshot = root / model_config.alias
     lock_path = root.parent / "lock.json"
     if not lock_path.exists():

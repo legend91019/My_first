@@ -28,6 +28,15 @@ class PeftLoraHandle:
     def b(self) -> Any:
         return self.layer.lora_B[self.adapter_name].weight
 
+    @property
+    def base_weight(self) -> Any:
+        base = (
+            self.layer.get_base_layer()
+            if hasattr(self.layer, "get_base_layer")
+            else self.layer.base_layer
+        )
+        return base.weight
+
     def set_trainable(self, a: bool, b: bool) -> None:
         self.a.requires_grad_(a)
         self.b.requires_grad_(b)

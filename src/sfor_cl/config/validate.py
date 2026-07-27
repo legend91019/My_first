@@ -26,6 +26,7 @@ REGISTERED_METHODS = frozenset(
         "sd_lora",
         "inflora",
         "cl_lora",
+        "gorp",
     }
 )
 
@@ -78,6 +79,10 @@ def validate_config(config: RootConfig) -> None:
         )
     if method.cl_lora_specific_orthogonality_weight < 0:
         errors.append("CL-LoRA orthogonality weight must be non-negative")
+    if method.name == "gorp" and set(method.target_modules) != {"q_proj", "v_proj"}:
+        errors.append("GORP requires Q/V-only target modules")
+    if not 0.0 < method.gorp_energy <= 1.0:
+        errors.append("GORP energy must be in (0, 1]")
     if not (
         0.0
         <= method.svd_minimum_retention_ratio

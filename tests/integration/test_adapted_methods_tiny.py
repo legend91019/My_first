@@ -4,6 +4,7 @@ import torch
 from torch import nn
 
 from sfor_cl.methods.cl_lora import ClLoraStrategy
+from sfor_cl.methods.gorp import GorpStrategy, project_a, project_b, project_full
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.models.adapters import PeftLoraHandle
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
@@ -199,3 +200,52 @@ def test_cl_lora_two_task_engine_uses_one_step_per_accumulation_group() -> None:
 class _NoOpScheduler:
     def step(self) -> None:
         pass
+
+
+def test_gorp_consolidates_first_moment_and_projects_all_qv_gradients() -> None:
+    model = _TinyModel()
+    strategy = GorpStrategy(energy=0.9)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+    trainer = SimpleNamespace(
+        learning_rate=0.1,
+        beta1=0.9,
+        beta2=0.999,
+        epsilon=1e-8,
+        weight_decay=0.0,
+    )
+    strategy.before_task(context)
+    optimizer = strategy.build_optimizer(
+        (parameter for parameter in model.parameters() if parameter.requires_grad),
+        trainer,
+    )
+    context.optimizer = optimizer
+    model(torch.tensor([[1.0, 2.0]])).sum().backward()
+    optimizer.step()
+    strategy.after_task(context)
+
+    assert strategy.bases["block.q_proj"][0].rank > 0
+    assert context.method_data["gorp_svd"][0]["count"] == 1
+    assert context.method_data["gorp_trainable_parameters"]["full_rank"] == 4
+
+    context.task_index = 1
+    strategy.before_task(context)
+    optimizer = strategy.build_optimizer(
+        (parameter for parameter in model.parameters() if parameter.requires_grad),
+        trainer,
+    )
+    context.optimizer = optimizer
+    optimizer.zero_grad()
+    model(torch.tensor([[2.0, 1.0]])).sum().backward()
+    handle = PeftLoraHandle("block.q_proj", model.block.q_proj)
+    basis = strategy.bases["block.q_proj"][0]
+    expected_full = project_full(
+        handle.base_weight.grad.clone(), basis.left, basis.right
+    )
+    expected_a = project_a(handle.a.grad.clone(), basis.right)
+    expected_b = project_b(handle.b.grad.clone(), basis.left)
+
+    strategy.project_gradients(context)
+
+    torch.testing.assert_close(handle.base_weight.grad, expected_full)
+    torch.testing.assert_close(handle.a.grad, expected_a)
+    torch.testing.assert_close(handle.b.grad, expected_b)
