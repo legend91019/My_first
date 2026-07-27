@@ -60,6 +60,14 @@ def environment_record() -> dict[str, Any]:
     }
 
 
+def _deep_merge(target: dict[str, Any], payload: dict[str, Any]) -> None:
+    for key, value in payload.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _deep_merge(target[key], value)
+        else:
+            target[key] = value
+
+
 class RunStore:
     def __init__(self, output_root: Path, run_id: str, config: dict[str, Any]) -> None:
         self.root = output_root / run_id
@@ -87,6 +95,17 @@ class RunStore:
         manifest = json.loads((self.root / "manifest.json").read_text(encoding="utf-8"))
         if manifest["config_hash"] != config_hash(config):
             raise RuntimeError("resume config does not match the original run")
+
+    def update_manifest(self, payload: dict[str, Any]) -> None:
+        path = self.root / "manifest.json"
+        current = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            "config_hash" in payload
+            and payload["config_hash"] != current["config_hash"]
+        ):
+            raise ValueError("config_hash is immutable")
+        _deep_merge(current, payload)
+        atomic_json(path, current)
 
     def write_stage(
         self, stage_index: int, task_name: str, payload: dict[str, Any]

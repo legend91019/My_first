@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -61,6 +62,17 @@ class ContinualEngine:
         for task_index, task_name in enumerate(self.tasks):
             self.context.task_index = task_index
             self.context.task_name = task_name
+            self.context.method_data["task_started_at"] = time.perf_counter()
+            self.context.method_data["task_auxiliary_start"] = (
+                self.context.method_data.get("inflora_auxiliary_forwards", 0)
+            )
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats()
+            except ImportError:
+                pass
             self.strategy.before_task(self.context)
             planned_steps = self.callbacks.planned_steps(task_name)
             runtime = self.callbacks.build_task_runtime(self.context, planned_steps)

@@ -1,6 +1,8 @@
 import json
 import math
+import os
 import random
+import time
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from itertools import islice
@@ -16,16 +18,19 @@ from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
 from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
 from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.lwf import masked_token_kl, teacher_forward
+from sfor_cl.methods.provenance import MAIN_PROVENANCE
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
 from sfor_cl.probes.anchors import LayerInputCollector
 from sfor_cl.probes.recorder import ProbeRecorder
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
+from sfor_cl.runtime.validation_selection import validation_indices
 from sfor_cl.subspaces.features import (
     HistoricalFeatureCollector,
     adaptive_historical_subspace,
 )
+from sfor_cl.training.audit import ProtocolAudit, TaskAudit
 from sfor_cl.training.checkpoint import save_torch_checkpoint
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.replay_dataset import FixedBudgetReplayDataset
@@ -127,9 +132,7 @@ def estimate_diagonal_fisher(
                 output.loss.backward()
                 for name, parameter in tracked.items():
                     if parameter.grad is not None:
-                        fisher[name] += (
-                            parameter.grad.detach().cpu().float().square()
-                        )
+                        fisher[name] += parameter.grad.detach().cpu().float().square()
                 seen_examples += 1
             if seen_examples == sample_budget:
                 break
@@ -282,10 +285,18 @@ def _load_splits(
         ) from exc
     train_loaders: dict[str, Any] = {}
     test_rows: dict[str, Any] = {}
-    for task in config.benchmark.tasks:
+    for task_index, task in enumerate(config.benchmark.tasks):
         root = Path("data/prepared") / task.name
         train = load_from_disk(root / "train")
-        test_rows[task.name] = load_from_disk(root / "test")
+        if config.experiment.variant == "validation_only":
+            selected = validation_indices(len(train), task_index=task_index)
+            selected_set = set(selected)
+            test_rows[task.name] = train.select(selected)
+            train = train.select(
+                [index for index in range(len(train)) if index not in selected_set]
+            )
+        else:
+            test_rows[task.name] = load_from_disk(root / "test")
         dataset = _TokenizedRows(train, task.name, tokenizer)
         generator = __import__("torch").Generator().manual_seed(config.seed)
         train_loaders[task.name] = DataLoader(
@@ -414,6 +425,26 @@ def run_experiment(config: RootConfig) -> int:
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
     )
     store.initialize()
+    hardware = {
+        "cuda_available": torch.cuda.is_available(),
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+        "precision": config.trainer.precision,
+        "gpu_count": torch.cuda.device_count() if torch.cuda.is_available() else 0,
+        "gpu_name": torch.cuda.get_device_name()
+        if torch.cuda.is_available()
+        else "cpu",
+        "gpu_total_bytes": (
+            int(torch.cuda.get_device_properties(0).total_memory)
+            if torch.cuda.is_available()
+            else 0
+        ),
+    }
+    store.update_manifest({"resource_costs": {"hardware": hardware}})
+    provenance = MAIN_PROVENANCE.get(config.method.name)
+    if provenance is not None:
+        store.update_manifest({"provenance": asdict(provenance)})
+    protocol_audit = ProtocolAudit(config.method.name)
+    evaluation_costs: list[dict[str, Any]] = []
     tasks = tuple(task.name for task in config.benchmark.tasks)
     score_matrix = np.full((len(tasks), len(tasks)), np.nan, dtype=np.float64)
     task_specs = {task.name: task for task in config.benchmark.tasks}
@@ -437,10 +468,7 @@ def run_experiment(config: RootConfig) -> int:
         finally:
             if collector is not None:
                 collector.set_attention_mask(None)
-        if (
-            config.method.name in {"lwf", "cl_lora"}
-            and engine.context.task_index > 0
-        ):
+        if config.method.name in {"lwf", "cl_lora"} and engine.context.task_index > 0:
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
             distillation = masked_token_kl(
                 output.logits,
@@ -451,6 +479,9 @@ def run_experiment(config: RootConfig) -> int:
             engine.context.method_data["distillation_loss"] = (
                 lambda requested_temperature, value=distillation: value
             )
+        engine.context.method_data.setdefault("task_losses", []).append(
+            float(output.loss.detach().item())
+        )
         return output.loss
 
     def training_batches(task: str, epoch: int) -> Any:
@@ -469,9 +500,7 @@ def run_experiment(config: RootConfig) -> int:
             config.seed,
             engine.context.task_index,
         )
-        engine.context.method_data["replay_replacement_count"] = (
-            mixed.replacement_count
-        )
+        engine.context.method_data["replay_replacement_count"] = mixed.replacement_count
         generator = torch.Generator().manual_seed(config.seed + epoch)
         return list(
             DataLoader(
@@ -498,6 +527,12 @@ def run_experiment(config: RootConfig) -> int:
         if not parameters:
             raise RuntimeError(f"no trainable parameters for task {context.task_name}")
         optimizer = strategy.build_optimizer(parameters, config.trainer)
+        context.method_data.setdefault("task_started_at", time.perf_counter())
+        context.method_data["task_initial_lr"] = float(optimizer.param_groups[0]["lr"])
+        context.method_data["task_trainable_parameters"] = sum(
+            parameter.numel() for parameter in parameters
+        )
+        context.method_data["task_losses"] = []
         scheduler = (
             build_linear_scheduler(optimizer, planned)
             if config.trainer.scheduler == "linear"
@@ -506,6 +541,51 @@ def run_experiment(config: RootConfig) -> int:
         return TaskRuntime(optimizer, scheduler, planned)
 
     def save_stage(context: Any) -> None:
+        handles = list(iter_peft_lora_handles(model))
+        losses = context.method_data.get("task_losses", [])
+        gorp_svd = context.method_data.get("gorp_svd", [])
+        fisher_examples = 0
+        if config.method.name == "ewc" and strategy.states:
+            fisher_examples = strategy.states[-1].sample_count
+        violations = getattr(strategy, "last_wrp_violations", {})
+        task_audit = TaskAudit(
+            task_name=context.task_name,
+            task_index=context.task_index,
+            planned_steps=context.planned_task_steps,
+            executed_steps=context.task_optimizer_step,
+            configured_lr=config.trainer.learning_rate,
+            initial_lr=context.method_data["task_initial_lr"],
+            final_lr=float(context.optimizer.param_groups[0]["lr"]),
+            wall_time_seconds=time.perf_counter()
+            - context.method_data["task_started_at"],
+            peak_allocated_bytes=(
+                int(torch.cuda.max_memory_allocated())
+                if torch.cuda.is_available()
+                else 0
+            ),
+            peak_reserved_bytes=(
+                int(torch.cuda.max_memory_reserved())
+                if torch.cuda.is_available()
+                else 0
+            ),
+            trainable_parameters=context.method_data["task_trainable_parameters"],
+            stored_parameters=sum(
+                handle.a.numel() + handle.b.numel() for handle in handles
+            ),
+            training_examples=len(train_loaders[context.task_name].dataset),
+            replay_replacements=context.method_data.get("replay_replacement_count", 0),
+            fisher_examples=fisher_examples,
+            auxiliary_forwards=context.method_data.get("inflora_auxiliary_forwards", 0)
+            - context.method_data.get("task_auxiliary_start", 0),
+            svd_count=(gorp_svd[-1]["count"] if gorp_svd else 0),
+            loss_components={"ce": float(sum(losses) / len(losses)) if losses else 0.0},
+            history_unchanged=True,
+            wrp_post_violation=max(
+                (value[1] for value in violations.values()), default=0.0
+            ),
+        )
+        protocol_audit.finish_task(task_audit)
+        store.update_manifest({"protocol": protocol_audit.to_dict()})
         payload = {"optimizer_step": context.sequence_optimizer_step}
         if hasattr(strategy, "rank_events"):
             payload["rank_events"] = strategy.rank_events
@@ -522,6 +602,7 @@ def run_experiment(config: RootConfig) -> int:
         )
 
     def evaluate_stage(context: Any) -> None:
+        evaluation_started = time.perf_counter()
         for task_index in range(context.task_index + 1):
             name = tasks[task_index]
             score, records, failures = _evaluate_task(
@@ -616,6 +697,15 @@ def run_experiment(config: RootConfig) -> int:
             )
             task_start_factors[handle.name] = factors
             previous_probe_factors[handle.name] = factors
+        evaluation_costs.append(
+            {
+                "task_name": context.task_name,
+                "task_index": context.task_index,
+                "wall_time_seconds": time.perf_counter() - evaluation_started,
+                "evaluated_tasks": context.task_index + 1,
+            }
+        )
+        store.update_manifest({"resource_costs": {"evaluation": evaluation_costs}})
 
     def probe_step(context: Any) -> None:
         step_number = context.sequence_optimizer_step
@@ -670,9 +760,7 @@ def run_experiment(config: RootConfig) -> int:
             started = task_start_factors.get(handle.name)
             if started is not None:
                 start_a, start_b, start_scaling = started
-                task_left = torch.cat(
-                    (effective_b, -start_b * start_scaling), dim=1
-                )
+                task_left = torch.cat((effective_b, -start_b * start_scaling), dim=1)
                 task_right = torch.cat((current_a, start_a), dim=0)
                 task_delta_ba_norm_squared += float(
                     map_norm_squared(task_right, task_left).item()
@@ -696,9 +784,7 @@ def run_experiment(config: RootConfig) -> int:
                     current_effect = (
                         (anchor @ current_a.T) @ current_b.T * current_scaling
                     )
-                    start_effect = (
-                        (anchor @ start_a.T) @ start_b.T * start_scaling
-                    )
+                    start_effect = (anchor @ start_a.T) @ start_b.T * start_scaling
                     output_perturbation_squared += float(
                         (current_effect - start_effect).square().sum().item()
                     )

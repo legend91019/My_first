@@ -169,9 +169,7 @@ class RevisionProtocolTest(unittest.TestCase):
         )
         method.after_task(context)
         self.assertEqual(len(method.memory.rows), 2)
-        self.assertTrue(
-            all(row.task_name == "task_a" for row in method.memory.rows)
-        )
+        self.assertTrue(all(row.task_name == "task_a" for row in method.memory.rows))
         self.assertTrue(
             all(row.tokenized["task"] == "task_a" for row in method.memory.rows)
         )
@@ -302,6 +300,39 @@ class RevisionProtocolTest(unittest.TestCase):
             {cell.order for cell in cells}, {"order_1", "order_2", "order_3"}
         )
 
+    def test_fixed_total_rank_matches_four_task_capacity(self) -> None:
+        cells = expand_revision_recipe("fixed_total_rank")
+        task_block = {
+            "olora",
+            "n_lora",
+            "sd_lora",
+            "inflora",
+            "olora_bsr",
+            "sd_lora_bsr",
+        }
+        self.assertEqual(
+            {cell.rank for cell in cells if cell.method in task_block}, {2}
+        )
+        self.assertEqual(
+            {cell.rank for cell in cells if cell.method not in task_block}, {8}
+        )
+        self.assertTrue(
+            all(cell.rank * 4 == 8 for cell in cells if cell.method in task_block)
+        )
+
+    def test_baseline_validation_has_four_train_holdout_candidates_per_method(
+        self,
+    ) -> None:
+        cells = expand_revision_recipe("baseline_validation")
+        self.assertEqual(len(cells), 40)
+        self.assertEqual({cell.variant for cell in cells}, {"validation_only"})
+        counts = {
+            method: sum(cell.method == method for cell in cells)
+            for method in {cell.method for cell in cells}
+        }
+        self.assertEqual(set(counts.values()), {4})
+        self.assertTrue(all(cell.overrides for cell in cells))
+
     def test_main_outcomes_disable_probes_but_mechanism_keeps_them(self) -> None:
         main_cells = expand_revision_recipe("main")
         self.assertEqual({cell.variant for cell in main_cells}, {"main_outcomes"})
@@ -420,10 +451,7 @@ class RevisionProtocolTest(unittest.TestCase):
     def test_main_has_matched_standard_cl_single_task_references(self) -> None:
         main_cells = expand_revision_recipe("main")
         reference_cells = expand_revision_recipe("references")
-        required = {
-            (cell.model, cell.benchmark, cell.seed)
-            for cell in main_cells
-        }
+        required = {(cell.model, cell.benchmark, cell.seed) for cell in main_cells}
         available = {
             (cell.model, cell.benchmark, cell.seed)
             for cell in reference_cells

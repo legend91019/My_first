@@ -1,6 +1,7 @@
 import itertools
 
 from sfor_cl.runtime.experiments import PAPER_SEEDS, ExperimentCell
+from sfor_cl.runtime.validation_selection import VALIDATION_GRIDS
 
 QWEN3_DENSE_SCALING = (
     "qwen3_0_6b_base",
@@ -18,15 +19,28 @@ QWEN3_DENSE_RELATIVE_RANKS = (
 )
 MAIN_METHODS = (
     "seq_lora",
-    "inc_lora",
-    "olora",
-    "projected_lora",
-    "replay",
+    "replay_5pct",
     "lwf",
     "ewc",
+    "projected_lora",
+    "olora",
     "n_lora",
+    "sd_lora",
+    "inflora",
+    "cl_lora",
+    "gorp",
     "sfor",
-    "mature_sfor",
+    "olora_bsr",
+    "sd_lora_bsr",
+)
+
+TASK_BLOCK_METHODS = (
+    "olora",
+    "n_lora",
+    "sd_lora",
+    "inflora",
+    "olora_bsr",
+    "sd_lora_bsr",
 )
 
 
@@ -87,6 +101,32 @@ def _paired_rank_grid(
     )
 
 
+def _validation_grid() -> tuple[ExperimentCell, ...]:
+    aliases = {"cl_kd_weight": "cl_lora_kd_weight"}
+    cells: list[ExperimentCell] = []
+    for method, candidates in VALIDATION_GRIDS.items():
+        for candidate in candidates:
+            overrides = tuple(
+                f"method.{aliases.get(name, name)}={value}"
+                for name, value in sorted(candidate.items())
+            )
+            cells.append(
+                ExperimentCell(
+                    recipe="baseline_validation",
+                    model="qwen3_4b_base",
+                    benchmark="standard_cl_4",
+                    method=method,
+                    seed=42,
+                    order="order_1",
+                    variant="validation_only",
+                    artifacts=("revision_baseline_validation",),
+                    namespace="revision",
+                    overrides=overrides,
+                )
+            )
+    return tuple(cells)
+
+
 def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
     return {
         "pilot": _grid(
@@ -114,6 +154,33 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             methods=MAIN_METHODS,
             orders=("order_1", "order_2", "order_3"),
             variants=("main_outcomes",),
+        ),
+        "baseline_validation": _validation_grid(),
+        "fixed_total_rank": (
+            _grid(
+                "fixed_total_rank",
+                "revision_fixed_total_rank",
+                models=("qwen3_4b_base", "qwen3_8b_base"),
+                benchmarks=("standard_cl_4",),
+                methods=TASK_BLOCK_METHODS,
+                ranks=(2,),
+                orders=("order_1", "order_2", "order_3"),
+                variants=("fixed_total_rank",),
+            )
+            + _grid(
+                "fixed_total_rank",
+                "revision_fixed_total_rank",
+                models=("qwen3_4b_base", "qwen3_8b_base"),
+                benchmarks=("standard_cl_4",),
+                methods=tuple(
+                    method
+                    for method in MAIN_METHODS
+                    if method not in TASK_BLOCK_METHODS
+                ),
+                ranks=(8,),
+                orders=("order_1", "order_2", "order_3"),
+                variants=("fixed_total_rank",),
+            )
         ),
         "references": _grid(
             "references",

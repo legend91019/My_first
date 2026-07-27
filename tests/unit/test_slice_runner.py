@@ -20,7 +20,26 @@ class SliceRunnerTest(unittest.TestCase):
             seed=42,
         )
 
-        self.assertEqual(len(cells), 10)
+        self.assertEqual(len(cells), 14)
+        self.assertEqual(
+            tuple(cell.method for cell in cells),
+            (
+                "seq_lora",
+                "replay_5pct",
+                "lwf",
+                "ewc",
+                "projected_lora",
+                "olora",
+                "n_lora",
+                "sd_lora",
+                "inflora",
+                "cl_lora",
+                "gorp",
+                "sfor",
+                "olora_bsr",
+                "sd_lora_bsr",
+            ),
+        )
         self.assertEqual({cell.model for cell in cells}, {"qwen3_4b_base"})
         self.assertEqual({cell.order for cell in cells}, {"order_1"})
         self.assertEqual({cell.seed for cell in cells}, {42})
