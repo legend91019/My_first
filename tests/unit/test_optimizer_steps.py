@@ -60,10 +60,13 @@ class FakeOptimizer:
 
 
 class FakeScheduler:
-    def __init__(self, events: list[str]) -> None:
+    def __init__(self, events: list[str], trace: list[int] | None = None) -> None:
         self.events = events
+        self.trace = trace
 
     def step(self) -> None:
+        if self.trace is not None:
+            self.trace.append(len(self.trace) + 1)
         self.events.append("scheduler_step")
 
 
@@ -74,9 +77,14 @@ class OptimizerStepTest(unittest.TestCase):
     def test_optimizer_and_scheduler_are_recreated_for_every_task(self) -> None:
         events: list[str] = []
         runtimes: list[TaskRuntime] = []
+        scheduler_traces: list[list[int]] = []
 
         def build(context: object, planned: int) -> TaskRuntime:
-            runtime = TaskRuntime(FakeOptimizer(events), FakeScheduler(events), planned)
+            trace: list[int] = []
+            scheduler_traces.append(trace)
+            runtime = TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events, trace), planned
+            )
             runtimes.append(runtime)
             events.append(f"runtime:{context.task_name}:{planned}")
             return runtime
@@ -101,6 +109,8 @@ class OptimizerStepTest(unittest.TestCase):
         context = engine.run()
 
         self.assertEqual(len({id(item.optimizer) for item in runtimes}), 2)
+        self.assertEqual(len({id(item.scheduler) for item in runtimes}), 2)
+        self.assertEqual(scheduler_traces, [[1, 2], [1, 2]])
         self.assertEqual([item.planned_steps for item in runtimes], [2, 2])
         self.assertEqual(context.sequence_optimizer_step, 4)
         self.assertEqual(context.task_optimizer_step, 2)

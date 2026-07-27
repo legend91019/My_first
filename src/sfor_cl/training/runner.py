@@ -366,8 +366,14 @@ def run_experiment(config: RootConfig) -> int:
         return combined
 
     def planned_steps(task: str) -> int:
+        current_batches = len(train_loaders[task])
+        replay_batches = 0
+        if config.method.name == "replay" and strategy.memory.rows:
+            replay_batches = math.ceil(
+                len(strategy.memory.rows) / config.trainer.micro_batch_size
+            )
         return optimizer_step_count(
-            len(training_batches(task, 0)),
+            current_batches + replay_batches,
             config.trainer.epochs,
             config.trainer.gradient_accumulation_steps,
         )
