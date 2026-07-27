@@ -374,7 +374,14 @@ def run_experiment(config: RootConfig) -> int:
         del task
         device = _model_input_device(model)
         moved = {name: value.to(device) for name, value in batch.items()}
-        output = model(**moved)
+        collector = engine.context.method_data.get("feature_collector")
+        if collector is not None:
+            collector.set_attention_mask(moved["attention_mask"])
+        try:
+            output = model(**moved)
+        finally:
+            if collector is not None:
+                collector.set_attention_mask(None)
         if config.method.name == "lwf" and engine.context.task_index > 0:
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
             distillation = masked_token_kl(

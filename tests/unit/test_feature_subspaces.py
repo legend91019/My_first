@@ -3,11 +3,35 @@ import warnings
 from unittest.mock import patch
 
 import numpy as np
+import torch
 
-from sfor_cl.subspaces.features import adaptive_historical_subspace
+from sfor_cl.subspaces.features import (
+    HistoricalFeatureCollector,
+    adaptive_historical_subspace,
+)
 
 
 class FeatureSubspaceTest(unittest.TestCase):
+    def test_feature_collector_excludes_padding_tokens(self) -> None:
+        collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+        collector.set_attention_mask(torch.tensor([[1, 1, 0]]))
+        values = torch.tensor([[[1.0, 0.0], [0.0, 1.0], [99.0, 99.0]]])
+
+        collector.capture("layer", values)
+
+        self.assertTrue(
+            torch.equal(torch.cat(collector.samples["layer"]), values[0, :2])
+        )
+
+    def test_feature_collector_rejects_shape_and_nonfinite_values(self) -> None:
+        collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+        collector.set_attention_mask(torch.tensor([[1, 1]]))
+        with self.assertRaisesRegex(ValueError, "batch/sequence"):
+            collector.capture("layer", torch.ones(1, 3, 2))
+        collector.set_attention_mask(torch.tensor([[1, 1]]))
+        with self.assertRaisesRegex(ValueError, "NaN or Inf"):
+            collector.capture("layer", torch.tensor([[[1.0], [float("nan")]]]))
+
     def test_historical_features_define_right_singular_core_and_null_projector(
         self,
     ) -> None:

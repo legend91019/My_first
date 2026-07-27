@@ -52,6 +52,42 @@ class HistoricalFeatureCollector:
         self.samples: dict[str, list[Any]] = {}
         self._task_counts: dict[str, int] = {}
         self._hooks: list[Any] = []
+        self._attention_mask: Any | None = None
+
+    def set_attention_mask(self, mask: Any | None) -> None:
+        if mask is None:
+            self._attention_mask = None
+            return
+        if mask.ndim != 2:
+            raise ValueError("attention mask must be a 2-D batch/sequence matrix")
+        self._attention_mask = mask.detach()
+
+    def capture(self, name: str, features: Any) -> None:
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError("PyTorch is required to collect features") from exc
+        if self._attention_mask is None:
+            raise RuntimeError("set attention mask before collecting features")
+        if features.ndim != 3 or tuple(features.shape[:2]) != tuple(
+            self._attention_mask.shape
+        ):
+            raise ValueError(
+                "feature and attention-mask batch/sequence dimensions must match"
+            )
+        remaining = self.sample_budget - self._task_counts.get(name, 0)
+        if remaining <= 0:
+            return
+        flattened = features.detach().reshape(-1, features.shape[-1])
+        active = self._attention_mask.to(flattened.device).reshape(-1).eq(1)
+        values = flattened[active]
+        if not torch.isfinite(values).all():
+            raise ValueError(f"captured features for {name} contain NaN or Inf")
+        values = values[:remaining]
+        if values.shape[0] == 0:
+            return
+        self.samples.setdefault(name, []).append(values.float().cpu())
+        self._task_counts[name] = self._task_counts.get(name, 0) + values.shape[0]
 
     def attach(self, handles: list[Any]) -> None:
         self.remove_hooks()
@@ -63,12 +99,9 @@ class HistoricalFeatureCollector:
                 module: Any, inputs: tuple[Any, ...], name: str = handle.name
             ) -> None:
                 del module
-                remaining = self.sample_budget - self._task_counts[name]
-                if remaining <= 0 or not inputs:
+                if not inputs:
                     return
-                values = inputs[0].detach().reshape(-1, inputs[0].shape[-1])[:remaining]
-                self.samples[name].append(values.float().cpu())
-                self._task_counts[name] += values.shape[0]
+                self.capture(name, inputs[0])
 
             self._hooks.append(handle.layer.register_forward_pre_hook(capture))
 
@@ -76,6 +109,7 @@ class HistoricalFeatureCollector:
         for hook in self._hooks:
             hook.remove()
         self._hooks.clear()
+        self._attention_mask = None
 
     def projectors(self, tau: float, k_min: int, max_k: int) -> dict[str, Any]:
         try:
