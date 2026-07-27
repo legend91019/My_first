@@ -123,7 +123,9 @@ class OptimizerStepTest(unittest.TestCase):
                 self.assertEqual(events[index + 1], "after_optimizer_step")
                 self.assertEqual(events[index + 2], "scheduler_step")
         for task_name in ("task_a", "task_b"):
-            before_task = events.index("before_task", events.index(f"runtime:{task_name}:2") - 1)
+            before_task = events.index(
+                "before_task", events.index(f"runtime:{task_name}:2") - 1
+            )
             runtime = events.index(f"runtime:{task_name}:2")
             backward = events.index("backward", runtime)
             project = events.index("project_gradients", backward)
