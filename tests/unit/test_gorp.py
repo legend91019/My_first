@@ -52,6 +52,39 @@ def test_gorp_basis_uses_smallest_energy_rank() -> None:
     torch.testing.assert_close(basis.right.abs(), torch.tensor([[1.0], [0.0]]))
 
 
+def test_gorp_basis_repairs_numerically_imprecise_svd(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_svd = torch.linalg.svd
+
+    def imprecise_svd(
+        values: torch.Tensor, **kwargs: object
+    ) -> tuple[torch.Tensor, ...]:
+        left, singular, vh = original_svd(values, **kwargs)
+        left[:, 0].mul_(1.001)
+        vh[0].mul_(1.001)
+        return left, singular, vh
+
+    monkeypatch.setattr(torch.linalg, "svd", imprecise_svd)
+
+    basis = basis_from_moment(torch.diag(torch.tensor([3.0, 1.0])), energy=0.9)
+
+    torch.testing.assert_close(basis.left.T @ basis.left, torch.eye(basis.rank))
+    torch.testing.assert_close(basis.right.T @ basis.right, torch.eye(basis.rank))
+
+
+def test_gorp_projects_low_precision_gradients_with_float32_bases() -> None:
+    left = torch.tensor([[1.0], [0.0]], dtype=torch.float32)
+    right = torch.tensor([[1.0], [0.0]], dtype=torch.float32)
+    full = torch.ones(2, 2, dtype=torch.bfloat16)
+    a = torch.ones(1, 2, dtype=torch.bfloat16)
+    b = torch.ones(2, 1, dtype=torch.bfloat16)
+
+    assert project_full(full, left, right).dtype == torch.bfloat16
+    assert project_a(a, right).dtype == torch.bfloat16
+    assert project_b(b, left).dtype == torch.bfloat16
+
+
 def test_gorp_is_registered_and_requires_q_v_targets() -> None:
     strategy = create_method("gorp", MethodConfig(name="gorp"))
     assert isinstance(strategy, GorpStrategy)

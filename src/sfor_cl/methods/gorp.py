@@ -28,34 +28,51 @@ def _validate_projector(basis: Any, dimension: int, label: str) -> None:
         raise ValueError(f"GORP {label} basis is not orthonormal")
 
 
+def _projection_inputs(gradient: Any, *bases: Any) -> tuple[Any, tuple[Any, ...]]:
+    compute_dtype = (
+        torch.float32
+        if gradient.dtype in {torch.bfloat16, torch.float16}
+        else gradient.dtype
+    )
+    values = gradient.to(dtype=compute_dtype)
+    projectors = tuple(
+        basis.to(device=gradient.device, dtype=compute_dtype) for basis in bases
+    )
+    return values, projectors
+
+
 def project_full(gradient: Any, left: Any, right: Any) -> Any:
     if gradient.ndim != 2:
         raise ValueError("GORP full gradient must be a matrix")
+    values, (left, right) = _projection_inputs(gradient, left, right)
     _validate_projector(left, gradient.shape[0], "left")
     _validate_projector(right, gradient.shape[1], "right")
     if left.shape[1] != right.shape[1]:
         raise ValueError("GORP left and right ranks differ")
     if not gradient.isfinite().all():
         raise FloatingPointError("GORP full gradient is non-finite")
-    return gradient - left @ (left.T @ gradient @ right) @ right.T
+    projected = values - left @ (left.T @ values @ right) @ right.T
+    return projected.to(dtype=gradient.dtype)
 
 
 def project_a(gradient: Any, right: Any) -> Any:
     if gradient.ndim != 2:
         raise ValueError("GORP A gradient must be a matrix")
+    values, (right,) = _projection_inputs(gradient, right)
     _validate_projector(right, gradient.shape[1], "right")
     if not gradient.isfinite().all():
         raise FloatingPointError("GORP A gradient is non-finite")
-    return gradient - (gradient @ right) @ right.T
+    return (values - (values @ right) @ right.T).to(dtype=gradient.dtype)
 
 
 def project_b(gradient: Any, left: Any) -> Any:
     if gradient.ndim != 2:
         raise ValueError("GORP B gradient must be a matrix")
+    values, (left,) = _projection_inputs(gradient, left)
     _validate_projector(left, gradient.shape[0], "left")
     if not gradient.isfinite().all():
         raise FloatingPointError("GORP B gradient is non-finite")
-    return gradient - left @ (left.T @ gradient)
+    return (values - left @ (left.T @ values)).to(dtype=gradient.dtype)
 
 
 def basis_from_moment(moment: Any, energy: float) -> GorpBasis:
@@ -71,7 +88,9 @@ def basis_from_moment(moment: Any, energy: float) -> GorpBasis:
         raise RuntimeError("GORP first moment has zero energy")
     cumulative = torch.cumsum(squared, dim=0) / total
     rank = int(torch.searchsorted(cumulative, cumulative.new_tensor(energy)).item()) + 1
-    result = GorpBasis(left[:, :rank], vh[:rank].T, rank)
+    left_basis, _ = torch.linalg.qr(left[:, :rank], mode="reduced")
+    right_basis, _ = torch.linalg.qr(vh[:rank].T, mode="reduced")
+    result = GorpBasis(left_basis, right_basis, rank)
     _validate_projector(result.left, moment.shape[0], "left")
     _validate_projector(result.right, moment.shape[1], "right")
     return result
@@ -127,11 +146,11 @@ class GorpStrategy(NoOpStrategy):
             full, a, b = gradients
             with torch.no_grad():
                 for basis in history:
-                    left = basis.left.to(full.device, full.dtype)
-                    right = basis.right.to(full.device, full.dtype)
+                    left = basis.left.to(full.device)
+                    right = basis.right.to(full.device)
                     full.copy_(project_full(full, left, right))
-                    a.copy_(project_a(a, right.to(a.device, a.dtype)))
-                    b.copy_(project_b(b, left.to(b.device, b.dtype)))
+                    a.copy_(project_a(a, right.to(a.device)))
+                    b.copy_(project_b(b, left.to(b.device)))
 
     def after_task(self, context: Any) -> None:
         if not isinstance(context.optimizer, GorpAdamW):
