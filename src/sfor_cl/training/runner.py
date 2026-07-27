@@ -31,7 +31,11 @@ from sfor_cl.subspaces.features import (
     adaptive_historical_subspace,
 )
 from sfor_cl.training.audit import ProtocolAudit, TaskAudit
-from sfor_cl.training.checkpoint import save_torch_checkpoint
+from sfor_cl.training.checkpoint import (
+    build_stage_checkpoint,
+    load_latest_stage,
+    save_torch_checkpoint,
+)
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.replay_dataset import FixedBudgetReplayDataset
 from sfor_cl.training.scheduler import (
@@ -455,6 +459,18 @@ def run_experiment(config: RootConfig) -> int:
     anchor_references: dict[str, tuple[Any, Any]] = {}
     anchor_layer_inputs: dict[str, dict[str, list[Any]]] = {}
     mechanism_projectors: dict[str, Any] = {}
+    resume = load_latest_stage(model, strategy, store)
+    if resume.score_matrix is not None:
+        restored_scores = np.asarray(resume.score_matrix, dtype=np.float64)
+        if restored_scores.shape != score_matrix.shape:
+            raise RuntimeError("checkpoint score matrix differs from the task sequence")
+        score_matrix = restored_scores
+    if resume.protocol_audit:
+        if resume.protocol_audit.get("method") != config.method.name:
+            raise RuntimeError("checkpoint protocol method differs from configuration")
+        protocol_audit.tasks = [
+            TaskAudit(**task) for task in resume.protocol_audit.get("tasks", [])
+        ]
 
     def loss(task: str, batch: dict[str, Any]) -> Any:
         del task
@@ -589,16 +605,26 @@ def run_experiment(config: RootConfig) -> int:
         payload = {"optimizer_step": context.sequence_optimizer_step}
         if hasattr(strategy, "rank_events"):
             payload["rank_events"] = strategy.rank_events
-        store.write_stage(context.task_index, context.task_name, payload)
-        stage = store.root / "stages" / f"stage_{context.task_index + 1:02d}"
-        model.save_pretrained(stage / "adapter")
-        save_torch_checkpoint(
-            stage / "training_state.pt",
-            {
-                "optimizer": context.optimizer.state_dict(),
-                "scheduler": context.scheduler.state_dict(),
-                "method": strategy.state_dict(),
+        checkpoint = build_stage_checkpoint(
+            model,
+            strategy,
+            sequence_optimizer_step=context.sequence_optimizer_step,
+            score_matrix=score_matrix,
+            protocol_audit=protocol_audit.to_dict(),
+            runtime_state={
+                "projectors": context.method_data.get("projectors", {}),
             },
+        )
+
+        def write_artifacts(stage: Path) -> None:
+            model.save_pretrained(stage / "adapter")
+            save_torch_checkpoint(stage / "training_state.pt", checkpoint)
+
+        store.write_stage(
+            context.task_index,
+            context.task_name,
+            payload,
+            artifacts=write_artifacts,
         )
 
     def evaluate_stage(context: Any) -> None:
@@ -894,7 +920,9 @@ def run_experiment(config: RootConfig) -> int:
             return features
 
         engine.context.method_data["task_feature_collector"] = collect_task_features
-    engine.run()
+    engine.context.method_data.update(resume.runtime_state)
+    engine.context.sequence_optimizer_step = resume.sequence_optimizer_step
+    engine.run(start_task_index=resume.next_task_index)
     probes.write(store.root / "probes" / "steps.parquet")
     stage_probes.write(store.root / "probes" / "stages.parquet")
     write_score_matrix(

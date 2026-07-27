@@ -154,6 +154,7 @@ class InfLoraStrategy(NoOpStrategy):
             "lambda_start": self.lambda_start,
             "lambda_end": self.lambda_end,
             "block_spans": self.block_manager.spans,
+            "block_history": self.block_manager.history_state(),
             "dual_gpm": self.dual_gpm.state_dict(),
             "diagnostics": self.diagnostics,
         }
@@ -175,5 +176,6 @@ class InfLoraStrategy(NoOpStrategy):
                 for value in values
             ]
         self.block_manager.spans = spans
+        self.block_manager.restore_history(state.get("block_history", {}))
         self.dual_gpm = DualGpmBank.from_state_dict(state.get("dual_gpm", {}))
         self.diagnostics = list(state.get("diagnostics", []))

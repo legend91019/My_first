@@ -132,6 +132,36 @@ class TaskBlockManager:
                         f"{name} task {span.task_index}"
                     )
 
+    def history_state(self) -> dict[str, list[tuple[BlockSpan, Any, Any]]]:
+        return {
+            name: [
+                (span, a.detach().cpu().clone(), b.detach().cpu().clone())
+                for span, a, b in snapshots
+            ]
+            for name, snapshots in self._history.items()
+        }
+
+    def restore_history(
+        self, state: dict[str, list[tuple[BlockSpan, Any, Any]]]
+    ) -> None:
+        self._history = {
+            name: [
+                (
+                    span
+                    if isinstance(span, BlockSpan)
+                    else BlockSpan(
+                        int(span["start"]),
+                        int(span["stop"]),
+                        int(span["task_index"]),
+                    ),
+                    a.detach().cpu().clone(),
+                    b.detach().cpu().clone(),
+                )
+                for span, a, b in snapshots
+            ]
+            for name, snapshots in state.items()
+        }
+
     def remove_hooks(self) -> None:
         for hook in self._hooks:
             hook.remove()

@@ -2,12 +2,23 @@ import json
 import os
 import platform
 import re
+import shutil
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from sfor_cl.runtime.checksums import tree_checksums
+
+
+@dataclass(frozen=True, slots=True)
+class StageRecord:
+    stage_index: int
+    task_name: str
+    path: Path
+    payload: dict[str, Any]
 
 
 def canonical_json(value: Any) -> str:
@@ -108,18 +119,67 @@ class RunStore:
         atomic_json(path, current)
 
     def write_stage(
-        self, stage_index: int, task_name: str, payload: dict[str, Any]
+        self,
+        stage_index: int,
+        task_name: str,
+        payload: dict[str, Any],
+        artifacts: Callable[[Path], None] | None = None,
     ) -> None:
         final = self.root / "stages" / f"stage_{stage_index + 1:02d}"
         temporary = final.with_name(final.name + ".tmp")
-        if temporary.exists() or final.exists():
+        if final.exists():
             raise FileExistsError(f"stage already exists: {final}")
+        if temporary.exists():
+            shutil.rmtree(temporary)
         temporary.mkdir()
         atomic_json(
             temporary / "stage.json",
             {"stage_index": stage_index, "task": task_name, **payload},
         )
+        if artifacts is not None:
+            artifacts(temporary)
         os.replace(temporary, final)
+
+    def completed_stages(self) -> tuple[StageRecord, ...]:
+        stages_root = self.root / "stages"
+        records: list[StageRecord] = []
+        stage_paths = sorted(
+            (
+                path
+                for path in stages_root.iterdir()
+                if re.fullmatch(r"stage_(\d+)", path.name)
+            ),
+            key=lambda path: int(path.name.removeprefix("stage_")),
+        )
+        for expected_index, path in enumerate(stage_paths):
+            match = re.fullmatch(r"stage_(\d+)", path.name)
+            assert match is not None
+            stage_index = int(match.group(1)) - 1
+            if stage_index != expected_index:
+                raise RuntimeError(
+                    f"stage sequence has a gap before {path.name}"
+                )
+            stage_json = path / "stage.json"
+            checkpoint = path / "training_state.pt"
+            if (
+                not path.is_dir()
+                or not stage_json.is_file()
+                or not checkpoint.is_file()
+            ):
+                raise RuntimeError(f"stage {path.name} is incomplete")
+            try:
+                payload = json.loads(stage_json.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"stage {path.name} has invalid stage.json") from exc
+            if (
+                payload.get("stage_index") != stage_index
+                or not isinstance(payload.get("task"), str)
+            ):
+                raise RuntimeError(f"stage {path.name} has invalid stage metadata")
+            records.append(
+                StageRecord(stage_index, payload["task"], path, payload)
+            )
+        return tuple(records)
 
     def finalize(self) -> None:
         manifest_path = self.root / "manifest.json"

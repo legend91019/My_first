@@ -77,6 +77,7 @@ class OLoraStrategy(NoOpStrategy):
             "historical_ranks": self._historical_ranks,
             "task_blocks": {name: len(items) for name, items in self.blocks.items()},
             "block_spans": self.block_manager.spans,
+            "block_history": self.block_manager.history_state(),
         }
 
     def load_state_dict(self, state: dict[str, object]) -> None:
@@ -96,3 +97,4 @@ class OLoraStrategy(NoOpStrategy):
                 for value in values
             ]
         self.block_manager.spans = spans
+        self.block_manager.restore_history(state.get("block_history", {}))

@@ -57,9 +57,12 @@ class ContinualEngine:
         self.epochs = epochs
         self.context = EngineContext(model=model)
 
-    def run(self) -> EngineContext:
+    def run(self, start_task_index: int = 0) -> EngineContext:
+        if not 0 <= start_task_index <= len(self.tasks):
+            raise ValueError("start_task_index is outside the task sequence")
         self.strategy.on_sequence_start(self.context)
-        for task_index, task_name in enumerate(self.tasks):
+        for task_index in range(start_task_index, len(self.tasks)):
+            task_name = self.tasks[task_index]
             self.context.task_index = task_index
             self.context.task_name = task_name
             self.context.method_data["task_started_at"] = time.perf_counter()
@@ -107,6 +110,6 @@ class ContinualEngine:
                     f"{runtime.planned_steps} for task {task_name}"
                 )
             self.strategy.after_task(self.context)
-            self.callbacks.save_stage(self.context)
             self.callbacks.evaluate_stage(self.context)
+            self.callbacks.save_stage(self.context)
         return self.context

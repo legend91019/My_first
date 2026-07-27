@@ -86,6 +86,11 @@ class BsrStrategy:
     def on_sequence_start(self, context: Any) -> None:
         self.host.on_sequence_start(context)
 
+    def prepare_model_for_resume(self, model: Any, state: dict[str, Any]) -> None:
+        prepare = getattr(self.host, "prepare_model_for_resume", None)
+        if prepare is not None:
+            prepare(model, state["host"])
+
     def before_task(self, context: Any) -> None:
         self.host.before_task(context)
         handles = self._handles(context)
@@ -195,6 +200,8 @@ class BsrStrategy:
             "k_min": self.k_min,
             "max_k": self.max_k,
             "frozen_b": self._frozen_b,
+            "a_before": self._a_before,
+            "last_wrp_violations": self.last_wrp_violations,
             "host": self.host.state_dict(),
         }
 
@@ -205,4 +212,6 @@ class BsrStrategy:
         self.k_min = int(state["k_min"])
         self.max_k = int(state["max_k"])
         self._frozen_b = dict(state.get("frozen_b", {}))
+        self._a_before = dict(state.get("a_before", {}))
+        self.last_wrp_violations = dict(state.get("last_wrp_violations", {}))
         self.host.load_state_dict(state["host"])

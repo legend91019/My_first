@@ -138,7 +138,7 @@ class OptimizerStepTest(unittest.TestCase):
             self.assertLess(project, optimizer_step)
             self.assertLess(optimizer_step, scheduler_step)
             self.assertLess(scheduler_step, after_task)
-        self.assertLess(events.index("save_stage"), events.index("evaluate_stage"))
+        self.assertLess(events.index("evaluate_stage"), events.index("save_stage"))
 
     def test_engine_rejects_a_task_with_an_incorrect_step_plan(self) -> None:
         events: list[str] = []

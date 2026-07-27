@@ -282,6 +282,7 @@ class ClLoraStrategy(NoOpStrategy):
             "general_names": self.general_names,
             "specific_names": self.specific_names,
             "specific_spans": self.block_manager.spans,
+            "specific_history": self.block_manager.history_state(),
             "components": (
                 None
                 if self.component_bank is None
@@ -290,6 +291,51 @@ class ClLoraStrategy(NoOpStrategy):
             "previous_general_b": self.previous_general_b,
             "teacher_parameters": self.teacher_parameters,
         }
+
+    def prepare_model_for_resume(self, model: Any, state: dict[str, Any]) -> None:
+        self.rank = int(state["rank"])
+        self.temperature = float(state["temperature"])
+        self.kd_weight = float(state["kd_weight"])
+        self.specific_orthogonality_weight = float(
+            state["specific_orthogonality_weight"]
+        )
+        self.seed = int(state["seed"])
+        self.general_names = tuple(state.get("general_names", ()))
+        self.specific_names = tuple(state.get("specific_names", ()))
+        self.block_manager.spans = _block_spans(state.get("specific_spans", {}))
+        self.block_manager.restore_history(state.get("specific_history", {}))
+        components = state.get("components")
+        if components is None:
+            return
+        handles = {handle.name: handle for handle in iter_peft_lora_handles(model)}
+        reference = handles[self.specific_names[0]].a
+        bank = ClComponentBank(int(components["width"]))
+        for value in components["historical"]:
+            bank.historical.append(
+                nn.Parameter(
+                    value.to(reference.device, reference.dtype), requires_grad=False
+                )
+            )
+        current = components.get("current")
+        if current is not None:
+            bank.current = nn.Parameter(
+                current.to(reference.device, reference.dtype), requires_grad=True
+            )
+        if hasattr(model, "cl_lora_components"):
+            delattr(model, "cl_lora_components")
+        model.add_module("cl_lora_components", bank)
+        self.component_bank = bank
+        self.controllers = {}
+        for index, name in enumerate(self.specific_names):
+            handle = handles[name]
+            controller = _SpecificController(
+                handle, self.block_manager.spans[name], bank, index
+            )
+            if hasattr(handle.layer, "cl_lora_mixture"):
+                delattr(handle.layer, "cl_lora_mixture")
+            handle.layer.add_module("cl_lora_mixture", controller)
+            controller.install()
+            self.controllers[name] = controller
 
     def load_state_dict(self, state: dict[str, Any]) -> None:
         self.rank = int(state["rank"])
@@ -301,7 +347,8 @@ class ClLoraStrategy(NoOpStrategy):
         self.seed = int(state["seed"])
         self.general_names = tuple(state.get("general_names", ()))
         self.specific_names = tuple(state.get("specific_names", ()))
-        self.block_manager.spans = dict(state.get("specific_spans", {}))
+        self.block_manager.spans = _block_spans(state.get("specific_spans", {}))
+        self.block_manager.restore_history(state.get("specific_history", {}))
         self.previous_general_b = dict(state.get("previous_general_b", {}))
         self.teacher_parameters = dict(state.get("teacher_parameters", {}))
 
@@ -313,3 +360,17 @@ def _initialize_general_a(handle: PeftLoraHandle, rank: int, seed: int) -> None:
     basis = torch.linalg.qr(candidate, mode="reduced").Q.T
     with torch.no_grad():
         handle.a.copy_(basis.to(handle.a.device, handle.a.dtype))
+
+
+def _block_spans(state: Any) -> dict[str, list[BlockSpan]]:
+    return {
+        name: [
+            value
+            if isinstance(value, BlockSpan)
+            else BlockSpan(
+                int(value["start"]), int(value["stop"]), int(value["task_index"])
+            )
+            for value in values
+        ]
+        for name, values in dict(state).items()
+    }

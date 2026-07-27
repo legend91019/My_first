@@ -73,11 +73,34 @@ class SdLoraStrategy(NoOpStrategy):
             "base_rank": self.base_rank,
             "gate_initial": self.gate_initial,
             "block_spans": self.block_manager.spans,
+            "block_history": self.block_manager.history_state(),
             "gates": {
                 name: controller.gate_state()
                 for name, controller in self.controllers.items()
             },
         }
+
+    def prepare_model_for_resume(self, model: Any, state: dict[str, Any]) -> None:
+        self.load_state_dict(state)
+        handles = {handle.name: handle for handle in iter_peft_lora_handles(model)}
+        self.controllers = {}
+        for name, restored in self._restored_gates.items():
+            current = restored.get("current_gate")
+            if current is None:
+                continue
+            handle = handles[name]
+            controller = BlockMixtureController(
+                handle,
+                self.block_manager.spans[name],
+                historical_gates=list(restored.get("historical_gates", [])),
+                current_gate=current,
+            )
+            if hasattr(handle.layer, "sd_lora_mixture"):
+                delattr(handle.layer, "sd_lora_mixture")
+            handle.layer.add_module("sd_lora_mixture", controller)
+            controller.install()
+            self.controllers[name] = controller
+        self._restored_gates.clear()
 
     def load_state_dict(self, state: dict[str, Any]) -> None:
         self.base_rank = int(state.get("base_rank", self.base_rank))
@@ -95,4 +118,5 @@ class SdLoraStrategy(NoOpStrategy):
                 for value in values
             ]
         self.block_manager.spans = spans
+        self.block_manager.restore_history(state.get("block_history", {}))
         self._restored_gates = dict(state.get("gates", {}))
