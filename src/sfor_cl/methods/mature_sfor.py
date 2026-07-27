@@ -120,7 +120,6 @@ class MatureSforStrategy(SforStrategy):
         for layer_index, handle in enumerate(self._handles(context)):
             before, actual, after = expand_peft_rank(
                 handle,
-                context.optimizer,
                 self.expansion_step,
                 self.max_rank,
                 seed=10_000 * task_index + layer_index,

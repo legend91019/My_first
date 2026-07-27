@@ -26,8 +26,7 @@ from sfor_cl.subspaces.features import (
     adaptive_historical_subspace,
 )
 from sfor_cl.training.checkpoint import save_torch_checkpoint
-from sfor_cl.training.engine import ContinualEngine, EngineCallbacks
-from sfor_cl.training.optimizer import build_adamw
+from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.scheduler import (
     ConstantScheduler,
     build_linear_scheduler,
@@ -295,37 +294,6 @@ def run_experiment(config: RootConfig) -> int:
     train_loaders, test_rows = _load_splits(config, tokenizer)
     strategy: Any = create_method(config.method.name, config.method, seed=config.seed)
     replay_collate = _collate(tokenizer)
-    optimizer = build_adamw(
-        (parameter for parameter in model.parameters() if parameter.requires_grad),
-        config.trainer,
-    )
-    if config.method.name == "replay":
-        total_steps = replay_sequence_step_count(
-            current_batch_counts=tuple(
-                len(loader) for loader in train_loaders.values()
-            ),
-            task_example_counts=tuple(
-                len(loader.dataset) for loader in train_loaders.values()
-            ),
-            replay_capacity=config.method.replay_capacity,
-            micro_batch_size=config.trainer.micro_batch_size,
-            epochs=config.trainer.epochs,
-            accumulation=config.trainer.gradient_accumulation_steps,
-        )
-    else:
-        total_steps = sum(
-            optimizer_step_count(
-                len(loader),
-                config.trainer.epochs,
-                config.trainer.gradient_accumulation_steps,
-            )
-            for loader in train_loaders.values()
-        )
-    scheduler = (
-        build_linear_scheduler(optimizer, total_steps)
-        if config.trainer.scheduler == "linear"
-        else ConstantScheduler()
-    )
     run_config = asdict(config)
     store = RunStore(
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
@@ -382,7 +350,8 @@ def run_experiment(config: RootConfig) -> int:
             )
         return output.loss
 
-    def training_batches(task: str) -> Any:
+    def training_batches(task: str, epoch: int) -> Any:
+        del epoch
         batches = list(train_loaders[task])
         if config.method.name != "replay" or not strategy.memory.rows:
             return batches
@@ -396,8 +365,29 @@ def run_experiment(config: RootConfig) -> int:
         random.Random(config.seed + engine.context.task_index).shuffle(combined)
         return combined
 
+    def planned_steps(task: str) -> int:
+        return optimizer_step_count(
+            len(training_batches(task, 0)),
+            config.trainer.epochs,
+            config.trainer.gradient_accumulation_steps,
+        )
+
+    def build_task_runtime(context: Any, planned: int) -> TaskRuntime:
+        parameters = tuple(
+            parameter for parameter in model.parameters() if parameter.requires_grad
+        )
+        if not parameters:
+            raise RuntimeError(f"no trainable parameters for task {context.task_name}")
+        optimizer = strategy.build_optimizer(parameters, config.trainer)
+        scheduler = (
+            build_linear_scheduler(optimizer, planned)
+            if config.trainer.scheduler == "linear"
+            else ConstantScheduler()
+        )
+        return TaskRuntime(optimizer, scheduler, planned)
+
     def save_stage(context: Any) -> None:
-        payload = {"optimizer_step": context.optimizer_step}
+        payload = {"optimizer_step": context.sequence_optimizer_step}
         if hasattr(strategy, "rank_events"):
             payload["rank_events"] = strategy.rank_events
         store.write_stage(context.task_index, context.task_name, payload)
@@ -406,8 +396,8 @@ def run_experiment(config: RootConfig) -> int:
         save_torch_checkpoint(
             stage / "training_state.pt",
             {
-                "optimizer": optimizer.state_dict(),
-                "scheduler": scheduler.state_dict(),
+                "optimizer": context.optimizer.state_dict(),
+                "scheduler": context.scheduler.state_dict(),
                 "method": strategy.state_dict(),
             },
         )
@@ -509,7 +499,7 @@ def run_experiment(config: RootConfig) -> int:
             previous_probe_factors[handle.name] = factors
 
     def probe_step(context: Any) -> None:
-        step_number = context.optimizer_step
+        step_number = context.sequence_optimizer_step
         if not config.probe.enabled or not should_record_probe(
             step_number, config.probe.every_optimizer_steps
         ):
@@ -609,7 +599,7 @@ def run_experiment(config: RootConfig) -> int:
             task=context.task_name,
             stage=context.task_index + 1,
             optimizer_step=step_number,
-            learning_rate=optimizer.param_groups[0]["lr"],
+            learning_rate=context.optimizer.param_groups[0]["lr"],
             a_norm=math.sqrt(a_norm_squared),
             b_norm=math.sqrt(b_norm_squared),
             ba_norm=math.sqrt(ba_norm_squared),
@@ -643,6 +633,8 @@ def run_experiment(config: RootConfig) -> int:
 
     callbacks = EngineCallbacks(
         batches=training_batches,
+        planned_steps=planned_steps,
+        build_task_runtime=build_task_runtime,
         loss=loss,
         save_stage=save_stage,
         evaluate_stage=evaluate_stage,
@@ -651,8 +643,6 @@ def run_experiment(config: RootConfig) -> int:
     engine = ContinualEngine(
         tasks=tasks,
         strategy=strategy,
-        optimizer=optimizer,
-        scheduler=scheduler,
         callbacks=callbacks,
         accumulation=config.trainer.gradient_accumulation_steps,
         epochs=config.trainer.epochs,
@@ -683,7 +673,7 @@ def run_experiment(config: RootConfig) -> int:
             for batch in train_loaders[task_name]:
                 if batches >= config.method.fisher_samples:
                     break
-                optimizer.zero_grad()
+                engine.context.optimizer.zero_grad()
                 device = _model_input_device(model)
                 output = model(
                     **{name: value.to(device) for name, value in batch.items()}

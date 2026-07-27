@@ -66,32 +66,8 @@ def iter_peft_lora_handles(
             yield PeftLoraHandle(name, module, adapter_name)
 
 
-def _replace_optimizer_parameter(
-    optimizer: Any, old: Any, new: Any, dimension: int, added: int
-) -> None:
-    for group in optimizer.param_groups:
-        group["params"] = [
-            new if parameter is old else parameter for parameter in group["params"]
-        ]
-    old_state = optimizer.state.pop(old, {})
-    new_state: dict[str, Any] = {}
-    for key, value in old_state.items():
-        if getattr(value, "shape", None) == old.shape:
-            pad_shape = list(value.shape)
-            pad_shape[dimension] = added
-            import torch
-
-            padding = torch.zeros(pad_shape, device=value.device, dtype=value.dtype)
-            new_state[key] = torch.cat((value, padding), dim=dimension)
-        else:
-            new_state[key] = value
-    if new_state:
-        optimizer.state[new] = new_state
-
-
 def expand_peft_rank(
     handle: PeftLoraHandle,
-    optimizer: Any,
     requested_delta: int,
     max_rank: int,
     seed: int,
@@ -139,14 +115,11 @@ def expand_peft_rank(
         alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
         new_rank=new_a.shape[0],
     )
-    _replace_optimizer_parameter(optimizer, old_a, new_a, 0, actual)
-    _replace_optimizer_parameter(optimizer, old_b, new_b, 1, actual)
     return rank_before, actual, rank_before + actual
 
 
 def expand_task_lora_block(
     handle: PeftLoraHandle,
-    optimizer: Any,
     block_rank: int,
     base_rank: int,
 ) -> tuple[int, int]:
@@ -180,6 +153,4 @@ def expand_task_lora_block(
         alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
         new_rank=new_a.shape[0],
     )
-    _replace_optimizer_parameter(optimizer, old_a, new_a, 0, block_rank)
-    _replace_optimizer_parameter(optimizer, old_b, new_b, 1, block_rank)
     return rank_before, rank_before + block_rank

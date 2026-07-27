@@ -1,6 +1,6 @@
 import unittest
 
-from sfor_cl.training.engine import ContinualEngine, EngineCallbacks
+from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.scheduler import optimizer_step_count
 
 
@@ -25,6 +25,11 @@ class RecordingStrategy:
 
     def before_task(self, context: object) -> None:
         self.events.append("before_task")
+
+    def backward(self, loss: FakeLoss, context: object, divisor: int) -> None:
+        del context
+        self.events.append("backward")
+        (loss / divisor).backward()
 
     def augment_loss(self, loss: FakeLoss, context: object) -> FakeLoss:
         self.events.append("augment_loss")
@@ -66,36 +71,85 @@ class OptimizerStepTest(unittest.TestCase):
     def test_scheduler_length_counts_optimizer_steps_after_accumulation(self) -> None:
         self.assertEqual(optimizer_step_count(10, epochs=2, accumulation=4), 6)
 
-    def test_strategy_update_hooks_wrap_each_real_optimizer_step(self) -> None:
+    def test_optimizer_and_scheduler_are_recreated_for_every_task(self) -> None:
         events: list[str] = []
+        runtimes: list[TaskRuntime] = []
+
+        def build(context: object, planned: int) -> TaskRuntime:
+            runtime = TaskRuntime(FakeOptimizer(events), FakeScheduler(events), planned)
+            runtimes.append(runtime)
+            events.append(f"runtime:{context.task_name}:{planned}")
+            return runtime
+
         callbacks = EngineCallbacks(
-            batches=lambda task: tuple(range(5)),
+            batches=lambda task, epoch: tuple(range(3)),
+            planned_steps=lambda task: 2,
+            build_task_runtime=build,
             loss=lambda task, batch: FakeLoss(events),
             save_stage=lambda context: events.append("save_stage"),
             evaluate_stage=lambda context: events.append("evaluate_stage"),
             probe_step=lambda context: events.append("probe_step"),
         )
         engine = ContinualEngine(
-            tasks=("task",),
+            tasks=("task_a", "task_b"),
             strategy=RecordingStrategy(events),
-            optimizer=FakeOptimizer(events),
-            scheduler=FakeScheduler(events),
             callbacks=callbacks,
             accumulation=2,
             epochs=1,
         )
 
-        engine.run()
+        context = engine.run()
 
-        self.assertEqual(events.count("optimizer_step"), 3)
-        self.assertEqual(events.count("after_optimizer_step"), 3)
-        self.assertEqual(events.count("probe_step"), 3)
+        self.assertEqual(len({id(item.optimizer) for item in runtimes}), 2)
+        self.assertEqual([item.planned_steps for item in runtimes], [2, 2])
+        self.assertEqual(context.sequence_optimizer_step, 4)
+        self.assertEqual(context.task_optimizer_step, 2)
+        self.assertEqual(events.count("optimizer_step"), 4)
+        self.assertEqual(events.count("after_optimizer_step"), 4)
+        self.assertEqual(events.count("probe_step"), 4)
         for index, event in enumerate(events):
             if event == "optimizer_step":
                 self.assertEqual(events[index - 1], "before_optimizer_step")
                 self.assertEqual(events[index + 1], "after_optimizer_step")
                 self.assertEqual(events[index + 2], "scheduler_step")
+        for task_name in ("task_a", "task_b"):
+            before_task = events.index("before_task", events.index(f"runtime:{task_name}:2") - 1)
+            runtime = events.index(f"runtime:{task_name}:2")
+            backward = events.index("backward", runtime)
+            project = events.index("project_gradients", backward)
+            optimizer_step = events.index("optimizer_step", project)
+            scheduler_step = events.index("scheduler_step", optimizer_step)
+            after_task = events.index("after_task", scheduler_step)
+            self.assertLess(before_task, runtime)
+            self.assertLess(runtime, backward)
+            self.assertLess(backward, project)
+            self.assertLess(project, optimizer_step)
+            self.assertLess(optimizer_step, scheduler_step)
+            self.assertLess(scheduler_step, after_task)
         self.assertLess(events.index("save_stage"), events.index("evaluate_stage"))
+
+    def test_engine_rejects_a_task_with_an_incorrect_step_plan(self) -> None:
+        events: list[str] = []
+        callbacks = EngineCallbacks(
+            batches=lambda task, epoch: (0,),
+            planned_steps=lambda task: 2,
+            build_task_runtime=lambda context, planned: TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events), planned
+            ),
+            loss=lambda task, batch: FakeLoss(events),
+            save_stage=lambda context: None,
+            evaluate_stage=lambda context: None,
+        )
+        engine = ContinualEngine(
+            tasks=("task",),
+            strategy=RecordingStrategy(events),
+            callbacks=callbacks,
+            accumulation=1,
+            epochs=1,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "executed 1 task steps, expected 2"):
+            engine.run()
 
 
 if __name__ == "__main__":

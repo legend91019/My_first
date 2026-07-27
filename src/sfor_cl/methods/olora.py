@@ -33,7 +33,7 @@ class OLoraStrategy(NoOpStrategy):
         for handle in iter_peft_lora_handles(context.model):
             if context.task_index > 0:
                 before, _ = expand_task_lora_block(
-                    handle, context.optimizer, self.base_rank, self.base_rank
+                    handle, self.base_rank, self.base_rank
                 )
             else:
                 before = 0

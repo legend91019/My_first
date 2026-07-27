@@ -4,6 +4,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from sfor_cl.methods.base import NoOpStrategy
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.subspaces.projectors import project_right
 from sfor_cl.subspaces.statistics import wrp_update
@@ -34,7 +35,7 @@ class SforLayerState:
             raise RuntimeError("SFOR B changed after Task 1")
 
 
-class SforStrategy:
+class SforStrategy(NoOpStrategy):
     protects_b = True
     projects_a = True
     applies_wrp = True
