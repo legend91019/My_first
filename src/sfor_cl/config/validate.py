@@ -9,6 +9,7 @@ REGISTERED_METHODS = frozenset(
         "seq_lora",
         "inc_lora",
         "replay",
+        "replay_5pct",
         "lwf",
         "n_lora",
         "per_task_ft",
@@ -48,6 +49,8 @@ def validate_config(config: RootConfig) -> None:
         errors.append("subspace limits require 0 < k_min <= max_k")
     if method.replay_capacity <= 0:
         errors.append("replay capacity must be positive")
+    if not 0.0 < method.replay_fraction <= 1.0:
+        errors.append("replay fraction must be in (0, 1]")
     if method.ewc_lambda < 0 or method.fisher_samples <= 0:
         errors.append("EWC requires non-negative lambda and positive Fisher samples")
     if method.lwf_temperature <= 0 or method.lwf_weight < 0:

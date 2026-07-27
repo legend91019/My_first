@@ -15,6 +15,7 @@ from sfor_cl.evaluation.evaluator import write_predictions, write_score_matrix
 from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
 from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
 from sfor_cl.methods.ewc import EwcState
+from sfor_cl.methods.lwf import masked_token_kl, teacher_forward
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
@@ -27,6 +28,7 @@ from sfor_cl.subspaces.features import (
 )
 from sfor_cl.training.checkpoint import save_torch_checkpoint
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
+from sfor_cl.training.replay_dataset import FixedBudgetReplayDataset
 from sfor_cl.training.scheduler import (
     ConstantScheduler,
     build_linear_scheduler,
@@ -69,17 +71,75 @@ def replay_sequence_step_count(
         raise ValueError("replay task batch/example counts must align")
     if replay_capacity <= 0 or micro_batch_size <= 0:
         raise ValueError("replay capacity and micro batch size must be positive")
-    memory_rows = 0
-    total = 0
-    for current_batches, task_examples in zip(
-        current_batch_counts, task_example_counts, strict=True
-    ):
-        replay_batches = math.ceil(memory_rows / micro_batch_size)
-        total += optimizer_step_count(
-            current_batches + replay_batches, epochs, accumulation
+    return sum(
+        optimizer_step_count(current_batches, epochs, accumulation)
+        for current_batches in current_batch_counts
+    )
+
+
+def estimate_diagonal_fisher(
+    model: Any,
+    batches: Iterable[dict[str, Any]],
+    optimizer: Any,
+    *,
+    sample_budget: int,
+    device: Any,
+) -> EwcState:
+    if sample_budget <= 0:
+        raise ValueError("Fisher sample budget must be positive")
+    import torch
+
+    tracked = {
+        name: parameter
+        for name, parameter in model.named_parameters()
+        if parameter.requires_grad
+    }
+    fisher = {
+        name: torch.zeros_like(parameter, device="cpu", dtype=torch.float32)
+        for name, parameter in tracked.items()
+    }
+    means = {
+        name: parameter.detach().cpu().float().clone().numpy()
+        for name, parameter in tracked.items()
+    }
+    seen_examples = 0
+    was_training = model.training
+    model.eval()
+    try:
+        for batch in batches:
+            batch_size = next(iter(batch.values())).shape[0]
+            for index in range(batch_size):
+                if seen_examples == sample_budget:
+                    break
+                optimizer.zero_grad()
+                single = {
+                    name: value[index : index + 1].to(device)
+                    for name, value in batch.items()
+                }
+                output = model(**single)
+                output.loss.backward()
+                for name, parameter in tracked.items():
+                    if parameter.grad is not None:
+                        fisher[name] += (
+                            parameter.grad.detach().cpu().float().square()
+                        )
+                seen_examples += 1
+            if seen_examples == sample_budget:
+                break
+    finally:
+        optimizer.zero_grad()
+        model.train(was_training)
+    if seen_examples != sample_budget:
+        raise RuntimeError(
+            f"Fisher requested {sample_budget} examples, found {seen_examples}"
         )
-        memory_rows = min(replay_capacity, memory_rows + task_examples)
-    return total
+    return EwcState(
+        means=means,
+        fisher={
+            name: (value / seen_examples).numpy() for name, value in fisher.items()
+        },
+        sample_count=seen_examples,
+    )
 
 
 def preflight_assets(config: RootConfig) -> None:
@@ -316,34 +376,12 @@ def run_experiment(config: RootConfig) -> int:
         moved = {name: value.to(device) for name, value in batch.items()}
         output = model(**moved)
         if config.method.name == "lwf" and engine.context.task_index > 0:
-            import torch.nn.functional as functional
-            from torch.func import functional_call
-
-            was_training = model.training
-            model.eval()
-            try:
-                with torch.no_grad():
-                    teacher = functional_call(
-                        model,
-                        strategy.teacher_parameters,
-                        (),
-                        moved,
-                        strict=False,
-                    )
-            finally:
-                model.train(was_training)
-            labels = moved["labels"][:, 1:]
-            active = labels.ne(-100)
-            student_logits = output.logits[:, :-1][active]
-            teacher_logits = teacher.logits[:, :-1][active]
-            temperature = strategy.temperature
-            distillation = (
-                functional.kl_div(
-                    functional.log_softmax(student_logits / temperature, dim=-1),
-                    functional.softmax(teacher_logits / temperature, dim=-1),
-                    reduction="batchmean",
-                )
-                * temperature**2
+            teacher = teacher_forward(model, strategy.teacher_parameters, moved)
+            distillation = masked_token_kl(
+                output.logits,
+                teacher.logits,
+                moved["labels"],
+                strategy.temperature,
             )
             engine.context.method_data["distillation_loss"] = (
                 lambda requested_temperature, value=distillation: value
@@ -351,29 +389,39 @@ def run_experiment(config: RootConfig) -> int:
         return output.loss
 
     def training_batches(task: str, epoch: int) -> Any:
-        del epoch
-        batches = list(train_loaders[task])
-        if config.method.name != "replay" or not strategy.memory.rows:
-            return batches
-        replay = [
-            replay_collate(list(group))
-            for group in batched_rows(
-                strategy.memory.rows, config.trainer.micro_batch_size
+        loader = train_loaders[task]
+        if config.method.name not in {"replay", "replay_5pct"}:
+            return list(loader)
+        if not strategy.memory.rows:
+            engine.context.method_data["replay_replacement_count"] = 0
+            return list(loader)
+        from torch.utils.data import DataLoader
+
+        mixed = FixedBudgetReplayDataset(
+            loader.dataset,
+            strategy.memory.rows,
+            strategy.fraction,
+            config.seed,
+            engine.context.task_index,
+        )
+        engine.context.method_data["replay_replacement_count"] = (
+            mixed.replacement_count
+        )
+        generator = torch.Generator().manual_seed(config.seed + epoch)
+        return list(
+            DataLoader(
+                mixed,
+                batch_size=config.trainer.micro_batch_size,
+                shuffle=True,
+                generator=generator,
+                collate_fn=replay_collate,
             )
-        ]
-        combined = batches + replay
-        random.Random(config.seed + engine.context.task_index).shuffle(combined)
-        return combined
+        )
 
     def planned_steps(task: str) -> int:
         current_batches = len(train_loaders[task])
-        replay_batches = 0
-        if config.method.name == "replay" and strategy.memory.rows:
-            replay_batches = math.ceil(
-                len(strategy.memory.rows) / config.trainer.micro_batch_size
-            )
         return optimizer_step_count(
-            current_batches + replay_batches,
+            current_batches,
             config.trainer.epochs,
             config.trainer.gradient_accumulation_steps,
         )
@@ -661,46 +709,16 @@ def run_experiment(config: RootConfig) -> int:
     if config.method.name == "ewc":
 
         def estimate_fisher(task_name: str) -> EwcState:
-            tracked = {
-                name: parameter
-                for name, parameter in model.named_parameters()
-                if parameter.requires_grad
-            }
-            fisher = {
-                name: torch.zeros_like(parameter, device="cpu", dtype=torch.float32)
-                for name, parameter in tracked.items()
-            }
-            means = {
-                name: parameter.detach().cpu().float().numpy()
-                for name, parameter in tracked.items()
-            }
-            batches = 0
-            model.eval()
-            for batch in train_loaders[task_name]:
-                if batches >= config.method.fisher_samples:
-                    break
-                engine.context.optimizer.zero_grad()
-                device = _model_input_device(model)
-                output = model(
-                    **{name: value.to(device) for name, value in batch.items()}
-                )
-                output.loss.backward()
-                for name, parameter in tracked.items():
-                    if parameter.grad is not None:
-                        fisher[name] += parameter.grad.detach().cpu().float().square()
-                batches += 1
-            model.train()
-            if batches == 0:
-                raise RuntimeError("cannot estimate Fisher from an empty task")
-            return EwcState(
-                means=means,
-                fisher={
-                    name: (value / batches).numpy() for name, value in fisher.items()
-                },
+            return estimate_diagonal_fisher(
+                model,
+                train_loaders[task_name],
+                engine.context.optimizer,
+                sample_budget=config.method.fisher_samples,
+                device=_model_input_device(model),
             )
 
         engine.context.method_data["fisher_estimator"] = estimate_fisher
-    if config.method.name == "replay":
+    if config.method.name in {"replay", "replay_5pct"}:
         engine.context.method_data["replay_candidates"] = lambda task: (
             train_loaders[task].dataset[index]
             for index in range(len(train_loaders[task].dataset))

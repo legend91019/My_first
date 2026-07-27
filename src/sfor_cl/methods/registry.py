@@ -26,6 +26,7 @@ METHODS: dict[str, Callable[[], object]] = {
     "seq_lora": SeqLoraStrategy,
     "inc_lora": IncLoraStrategy,
     "replay": ReplayStrategy,
+    "replay_5pct": ReplayStrategy,
     "lwf": LwfStrategy,
     "per_task_ft": PerTaskFtStrategy,
     "mtl": MtlStrategy,
@@ -69,8 +70,12 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
             return OLoraStrategy(weight=config.orthogonality_weight)
         if name == "inc_lora":
             return IncLoraStrategy(base_rank=config.rank)
-        if name == "replay":
-            return ReplayStrategy(capacity=config.replay_capacity, seed=seed)
+        if name in {"replay", "replay_5pct"}:
+            return ReplayStrategy(
+                capacity=config.replay_capacity,
+                fraction=config.replay_fraction,
+                seed=seed,
+            )
         if name == "lwf":
             return LwfStrategy(
                 temperature=config.lwf_temperature,

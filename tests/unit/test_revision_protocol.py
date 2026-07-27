@@ -50,6 +50,7 @@ class RevisionProtocolTest(unittest.TestCase):
             "seq_lora",
             "inc_lora",
             "replay",
+            "replay_5pct",
             "lwf",
             "per_task_ft",
             "mtl",
@@ -67,6 +68,7 @@ class RevisionProtocolTest(unittest.TestCase):
             "seq_lora.yaml",
             "inc_lora.yaml",
             "replay.yaml",
+            "replay_5pct.yaml",
             "lwf.yaml",
             "per_task_ft.yaml",
             "mtl.yaml",
@@ -144,8 +146,8 @@ class RevisionProtocolTest(unittest.TestCase):
         first = ReplayMemory(capacity=3, seed=42)
         second = ReplayMemory(capacity=3, seed=42)
         for value in range(10):
-            first.add({"id": value})
-            second.add({"id": value})
+            first.add("task", {"id": value})
+            second.add("task", {"id": value})
         self.assertEqual(first.rows, second.rows)
         self.assertEqual(len(first.rows), 3)
 
@@ -165,9 +167,14 @@ class RevisionProtocolTest(unittest.TestCase):
         )
         method.after_task(context)
         self.assertEqual(len(method.memory.rows), 2)
-        self.assertTrue(all(row["task"] == "task_a" for row in method.memory.rows))
+        self.assertTrue(
+            all(row.task_name == "task_a" for row in method.memory.rows)
+        )
+        self.assertTrue(
+            all(row.tokenized["task"] == "task_a" for row in method.memory.rows)
+        )
 
-    def test_replay_scheduler_counts_memory_batches(self) -> None:
+    def test_replay_preserves_the_common_optimizer_step_budget(self) -> None:
         self.assertEqual(
             replay_sequence_step_count(
                 current_batch_counts=(2000, 2000),
@@ -177,7 +184,7 @@ class RevisionProtocolTest(unittest.TestCase):
                 epochs=1,
                 accumulation=8,
             ),
-            563,
+            500,
         )
 
     def test_lwf_distillation_is_zero_for_identical_logits(self) -> None:

@@ -50,8 +50,9 @@ class MethodConfig:
     orthogonality_weight: float = 0.5
     n_lora_l1_weight: float = 1e-5
     ewc_lambda: float = 1000.0
-    fisher_samples: int = 200
+    fisher_samples: int = 100
     replay_capacity: int = 500
+    replay_fraction: float = 0.05
     lwf_temperature: float = 2.0
     lwf_weight: float = 1.0
     svd_minimum_retention_ratio: float = 0.1
