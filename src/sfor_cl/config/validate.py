@@ -57,6 +57,8 @@ def validate_config(config: RootConfig) -> None:
         errors.append("LwF requires positive temperature and non-negative weight")
     if method.n_lora_l1_weight < 0:
         errors.append("N-LoRA effective-update L1 weight must be non-negative")
+    if not 0.0 < method.sd_gate_initial <= 1.0:
+        errors.append("SD-LoRA gate initialization must be in (0, 1]")
     if not (
         0.0
         <= method.svd_minimum_retention_ratio

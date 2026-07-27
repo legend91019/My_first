@@ -86,6 +86,11 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 l1_weight=config.n_lora_l1_weight,
                 base_rank=config.rank,
             )
+        if name == "sd_lora":
+            return SdLoraStrategy(
+                base_rank=config.rank,
+                gate_initial=config.sd_gate_initial,
+            )
         if name == "adaptive_svd_ft":
             return AdaptiveSvdFtStrategy(
                 minimum_retention_ratio=config.svd_minimum_retention_ratio,

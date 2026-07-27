@@ -58,6 +58,7 @@ class MethodConfig:
     svd_minimum_retention_ratio: float = 0.1
     svd_target_retention_ratio: float = 0.8
     svd_sample_budget: int = 128
+    sd_gate_initial: float = 0.8
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",
