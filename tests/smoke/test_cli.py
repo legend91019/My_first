@@ -2,18 +2,25 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
 
 
 class CliSmokeTest(unittest.TestCase):
-    def run_cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+    def run_cli(
+        self, *arguments: str, cwd: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
         environment = dict(os.environ)
-        environment["PYTHONPATH"] = "src"
+        environment["PYTHONPATH"] = str(ROOT / "src")
         return subprocess.run(
             [sys.executable, "-m", "sfor_cl.cli", *arguments],
             capture_output=True,
             text=True,
             check=False,
+            cwd=cwd,
             env=environment,
         )
 
@@ -42,7 +49,8 @@ class CliSmokeTest(unittest.TestCase):
         self.assertEqual(len(payload["data_commands"]), 5)
 
     def test_real_run_fails_before_torch_with_exact_missing_model_command(self) -> None:
-        process = self.run_cli("run", "benchmark=trace")
+        with tempfile.TemporaryDirectory() as directory:
+            process = self.run_cli("run", "benchmark=trace", cwd=Path(directory))
 
         self.assertNotEqual(process.returncode, 0)
         self.assertIn("python model/download.py qwen3_4b_base", process.stderr)
