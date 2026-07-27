@@ -565,6 +565,17 @@ def run_experiment(config: RootConfig) -> int:
         handles = list(iter_peft_lora_handles(model))
         losses = context.method_data.get("task_losses", [])
         gorp_svd = context.method_data.get("gorp_svd", [])
+        collector = context.method_data.get("feature_collector")
+        feature_svd = (
+            dict(getattr(collector, "last_projector_diagnostics", {}))
+            if collector is not None
+            else {}
+        )
+        inflora_svd = [
+            item
+            for item in context.method_data.get("inflora_diagnostics", [])
+            if item.get("task_index") == context.task_index
+        ]
         fisher_examples = 0
         if config.method.name == "ewc" and strategy.states:
             fisher_examples = strategy.states[-1].sample_count
@@ -583,6 +594,37 @@ def run_experiment(config: RootConfig) -> int:
                 "gorp_svd_shapes": list(latest_svd.get("shapes", [])),
                 "gorp_svd_ranks": dict(latest_svd.get("ranks", {})),
             }
+        elif inflora_svd:
+            method_resources = {
+                "inflora_svd_seconds": sum(
+                    float(item.get("duration_seconds", 0.0))
+                    for item in inflora_svd
+                ),
+                "inflora_svd_shapes": [
+                    dict(item.get("matrix_shapes", {})) for item in inflora_svd
+                ],
+                "inflora_svd_ranks": [
+                    dict(item.get("selected_ranks", {})) for item in inflora_svd
+                ],
+            }
+        elif feature_svd:
+            method_resources = {
+                "feature_svd_seconds": float(
+                    feature_svd.get("duration_seconds", 0.0)
+                ),
+                "feature_svd_peak_matrix_elements": int(
+                    feature_svd.get("peak_elements", 0)
+                ),
+                "feature_svd_shapes": dict(feature_svd.get("shapes", {})),
+                "feature_svd_ranks": dict(feature_svd.get("ranks", {})),
+            }
+        svd_count = (
+            int(gorp_svd[-1]["count"])
+            if gorp_svd
+            else sum(int(item.get("svd_count", 0)) for item in inflora_svd)
+            if inflora_svd
+            else int(feature_svd.get("count", 0))
+        )
         task_audit = TaskAudit(
             task_name=context.task_name,
             task_index=context.task_index,
@@ -612,7 +654,7 @@ def run_experiment(config: RootConfig) -> int:
             fisher_examples=fisher_examples,
             auxiliary_forwards=context.method_data.get("inflora_auxiliary_forwards", 0)
             - context.method_data.get("task_auxiliary_start", 0),
-            svd_count=(gorp_svd[-1]["count"] if gorp_svd else 0),
+            svd_count=svd_count,
             method_resources=method_resources,
             loss_components={"ce": float(sum(losses) / len(losses)) if losses else 0.0},
             history_unchanged=True,

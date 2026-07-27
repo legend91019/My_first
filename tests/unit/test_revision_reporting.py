@@ -21,6 +21,11 @@ class RevisionReportingTest(unittest.TestCase):
                     "gorp_svd_seconds": 2.5,
                     "gorp_peak_matrix_elements": 4_096,
                 }
+            elif method == "projected_lora":
+                method_resources = {
+                    "feature_svd_seconds": 1.5,
+                    "feature_svd_peak_matrix_elements": 2_048,
+                }
             rows.append(
                 {
                     "method": method,
@@ -90,6 +95,11 @@ class RevisionReportingTest(unittest.TestCase):
         self.assertEqual(gorp["gorp_full_rank_parameters"], 1_000)
         self.assertEqual(gorp["gorp_svd_seconds"], 2.5)
         self.assertEqual(gorp["gpu_name"], "NVIDIA A100-SXM4-80GB")
+        projected = next(
+            row for row in rendered if row["method"] == "projected_lora"
+        )
+        self.assertEqual(projected["svd_seconds"], 1.5)
+        self.assertEqual(projected["svd_peak_matrix_elements"], 2_048)
         replay = next(row for row in rendered if row["method"] == "replay_5pct")
         self.assertEqual(replay["replay_replacements"], 100)
 

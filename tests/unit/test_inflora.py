@@ -90,3 +90,4 @@ def test_inflora_two_tasks_freeze_a_and_history_and_round_trip_state() -> None:
         )
     assert phases == ["pre", "post", "pre", "post"]
     assert strategy.diagnostics[-1]["threshold"] == pytest.approx(0.97)
+    assert all(item["duration_seconds"] > 0.0 for item in strategy.diagnostics)

@@ -52,6 +52,22 @@ def main_table_rows(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...
         )
         gpu_count = int(hardware.get("gpu_count", 0))
         method_resources = [task.get("method_resources", {}) for task in tasks]
+        svd_seconds = sum(
+            float(item.get("gorp_svd_seconds", 0.0))
+            + float(item.get("feature_svd_seconds", 0.0))
+            + float(item.get("inflora_svd_seconds", 0.0))
+            for item in method_resources
+        )
+        svd_peak_matrix_elements = max(
+            (
+                max(
+                    int(item.get("gorp_peak_matrix_elements", 0)),
+                    int(item.get("feature_svd_peak_matrix_elements", 0)),
+                )
+                for item in method_resources
+            ),
+            default=0,
+        )
         rendered.append(
             {
                 **row,
@@ -94,6 +110,8 @@ def main_table_rows(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...
                     int(task.get("auxiliary_forwards", 0)) for task in tasks
                 ),
                 "svd_count": sum(int(task.get("svd_count", 0)) for task in tasks),
+                "svd_seconds": svd_seconds,
+                "svd_peak_matrix_elements": svd_peak_matrix_elements,
                 "trainable_parameters_peak": max(
                     int(task.get("trainable_parameters", 0)) for task in tasks
                 ),

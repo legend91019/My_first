@@ -1,3 +1,5 @@
+import math
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,6 +55,7 @@ class HistoricalFeatureCollector:
         self._task_counts: dict[str, int] = {}
         self._hooks: list[Any] = []
         self._attention_mask: Any | None = None
+        self.last_projector_diagnostics: dict[str, Any] = {}
 
     def set_attention_mask(self, mask: Any | None) -> None:
         if mask is None:
@@ -123,11 +126,25 @@ class HistoricalFeatureCollector:
             raise RuntimeError(
                 "PyTorch is required to materialize feature projectors"
             ) from exc
+        started = time.perf_counter()
         results: dict[str, Any] = {}
+        shapes: dict[str, tuple[int, int]] = {}
+        ranks: dict[str, int] = {}
         for name, chunks in self.samples.items():
             if not chunks:
                 raise RuntimeError(f"no historical features captured for {name}")
             features = torch.cat(chunks, dim=0).numpy()
             subspace = adaptive_historical_subspace(features, tau, k_min, max_k)
             results[name] = torch.from_numpy(subspace.projector)
+            shapes[name] = tuple(features.shape)
+            ranks[name] = subspace.k_layer
+        self.last_projector_diagnostics = {
+            "count": len(results),
+            "duration_seconds": time.perf_counter() - started,
+            "shapes": shapes,
+            "ranks": ranks,
+            "peak_elements": max(
+                (math.prod(shape) for shape in shapes.values()), default=0
+            ),
+        }
         return results

@@ -71,6 +71,21 @@ class FeatureSubspaceTest(unittest.TestCase):
             result.projector @ result.core, 0.0, atol=1e-5
         )
 
+    def test_projector_build_records_svd_costs_shapes_and_ranks(self) -> None:
+        collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+        collector.samples = {
+            "layer": [torch.tensor([[3.0, 0.0], [0.0, 1.0]])]
+        }
+
+        collector.projectors(tau=0.9, k_min=1, max_k=2)
+
+        diagnostics = collector.last_projector_diagnostics
+        self.assertEqual(diagnostics["count"], 1)
+        self.assertEqual(diagnostics["shapes"], {"layer": (2, 2)})
+        self.assertEqual(diagnostics["ranks"], {"layer": 1})
+        self.assertGreater(diagnostics["duration_seconds"], 0.0)
+        self.assertEqual(diagnostics["peak_elements"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

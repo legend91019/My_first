@@ -1,4 +1,5 @@
 import math
+import time
 from typing import Any
 
 from sfor_cl.methods.base import NoOpStrategy
@@ -70,6 +71,7 @@ class InfLoraStrategy(NoOpStrategy):
     def before_task(self, context: Any) -> None:
         if context.model is None:
             return
+        started = time.perf_counter()
         collect = context.method_data.get("task_feature_collector")
         if collect is None:
             raise RuntimeError("InfLoRA requires a task feature collector")
@@ -112,12 +114,14 @@ class InfLoraStrategy(NoOpStrategy):
                     name: tuple(matrix.shape) for name, matrix in features.items()
                 },
                 "svd_count": len(features),
+                "duration_seconds": time.perf_counter() - started,
             }
         )
 
     def after_task(self, context: Any) -> None:
         if context.model is None:
             return
+        started = time.perf_counter()
         self.block_manager.assert_history_unchanged(context.model)
         self.block_manager.remove_hooks()
         collect = context.method_data.get("task_feature_collector")
@@ -144,6 +148,7 @@ class InfLoraStrategy(NoOpStrategy):
                     name: tuple(matrix.shape) for name, matrix in features.items()
                 },
                 "svd_count": len(features),
+                "duration_seconds": time.perf_counter() - started,
             }
         )
         context.method_data["inflora_diagnostics"] = list(self.diagnostics)
