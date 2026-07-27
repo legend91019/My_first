@@ -251,9 +251,11 @@ class _TokenizedRows:
         target = self.tokenizer(
             example.target + self.tokenizer.eos_token, add_special_tokens=False
         )["input_ids"]
-        input_ids = (prompt + target)[: self.max_length]
-        prompt_length = min(len(prompt), len(input_ids))
-        labels = [-100] * prompt_length + input_ids[prompt_length:]
+        target = target[: self.max_length]
+        prompt_budget = self.max_length - len(target)
+        prompt = prompt[-prompt_budget:] if prompt_budget else []
+        input_ids = prompt + target
+        labels = [-100] * len(prompt) + target
         return {
             "input_ids": input_ids,
             "attention_mask": [1] * len(input_ids),

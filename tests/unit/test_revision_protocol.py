@@ -16,6 +16,7 @@ from sfor_cl.runtime.manifest import stable_run_id
 from sfor_cl.runtime.planner import run_planner
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
 from sfor_cl.training.runner import (
+    _TokenizedRows,
     batched_rows,
     is_reference_method,
     replay_sequence_step_count,
@@ -27,6 +28,25 @@ ROOT = Path(__file__).parents[2]
 
 
 class RevisionProtocolTest(unittest.TestCase):
+    def test_tokenization_reserves_target_tokens_when_prompt_is_truncated(self) -> None:
+        class Tokenizer:
+            eos_token = "<eos>"
+
+            @staticmethod
+            def __call__(
+                text: str, *, add_special_tokens: bool
+            ) -> dict[str, list[int]]:
+                if add_special_tokens:
+                    return {"input_ids": [0, 1, 2, 3, 4, 5]}
+                return {"input_ids": [8, 9]}
+
+        rows = [{"text": "long input", "label": 1}]
+        tokenized = _TokenizedRows(rows, "ag_news", Tokenizer(), max_length=5)[0]
+
+        self.assertEqual(tokenized["input_ids"], [3, 4, 5, 8, 9])
+        self.assertEqual(tokenized["labels"], [-100, -100, -100, 8, 9])
+        self.assertTrue(any(label != -100 for label in tokenized["labels"]))
+
     def test_manifest_contains_qwen3_dense_family(self) -> None:
         manifest = json.loads((ROOT / "model" / "manifest.yaml").read_text())
         expected = {
