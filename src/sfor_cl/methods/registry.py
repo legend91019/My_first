@@ -3,6 +3,7 @@ from typing import Any
 
 from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
+from sfor_cl.methods.bsr import BsrStrategy
 from sfor_cl.methods.cl_lora import ClLoraStrategy
 from sfor_cl.methods.ewc import EwcStrategy
 from sfor_cl.methods.gorp import GorpStrategy
@@ -22,7 +23,6 @@ from sfor_cl.methods.replay import ReplayStrategy
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.methods.seq_lora import SeqLoraStrategy
 from sfor_cl.methods.seqft import SeqFtStrategy
-from sfor_cl.methods.sfor import SforStrategy
 
 METHODS: dict[str, Callable[[], object]] = {
     "seqft": SeqFtStrategy,
@@ -42,24 +42,47 @@ METHODS: dict[str, Callable[[], object]] = {
     "projected_lora": BaseSvdStrategy,
     "adaptive_svd_ft": AdaptiveSvdFtStrategy,
     "olora": OLoraStrategy,
-    "sfor": SforStrategy,
+    "sfor": lambda: BsrStrategy(BaseSvdStrategy(), "shared"),
     "mature_sfor": MatureSforStrategy,
     "sd_lora": SdLoraStrategy,
     "cl_lora": ClLoraStrategy,
     "gorp": GorpStrategy,
+    "olora_bsr": lambda: BsrStrategy(OLoraStrategy(), "task_block"),
+    "sd_lora_bsr": lambda: BsrStrategy(SdLoraStrategy(), "task_block"),
 }
 
 
 def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> Any:
     if config is not None:
         if name == "sfor":
-            return SforStrategy(
-                wrp=config.wrp,
+            return BsrStrategy(
+                BaseSvdStrategy(),
+                "shared",
                 tau=config.tau,
                 k_min=config.k_min,
                 max_k=config.max_k,
-                freeze_b=config.freeze_b,
-                gradient_projection=config.gradient_projection,
+            )
+        if name == "olora_bsr":
+            return BsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+            )
+        if name == "sd_lora_bsr":
+            return BsrStrategy(
+                SdLoraStrategy(
+                    base_rank=config.rank,
+                    gate_initial=config.sd_gate_initial,
+                ),
+                "task_block",
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
             )
         if name == "mature_sfor":
             return MatureSforStrategy(

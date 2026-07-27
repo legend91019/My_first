@@ -49,7 +49,14 @@ def is_reference_method(name: str) -> bool:
 
 
 def requires_feature_collector(name: str) -> bool:
-    return name in {"sfor", "mature_sfor", "base_svd", "projected_lora"}
+    return name in {
+        "sfor",
+        "mature_sfor",
+        "base_svd",
+        "projected_lora",
+        "olora_bsr",
+        "sd_lora_bsr",
+    }
 
 
 def should_record_probe(completed_optimizer_steps: int, interval: int) -> bool:

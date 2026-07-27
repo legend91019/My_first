@@ -1,12 +1,21 @@
 import unittest
 
 import numpy as np
+import torch
 
+from sfor_cl.methods.bsr import wrp_tensor
 from sfor_cl.subspaces.projectors import null_projector
 from sfor_cl.subspaces.statistics import wrp_update
 
 
 class WrpTest(unittest.TestCase):
+    def test_tensor_wrp_rejects_a_non_projector(self) -> None:
+        before = torch.zeros(1, 2)
+        raw = torch.ones(1, 2)
+
+        with self.assertRaisesRegex(ValueError, "projector"):
+            wrp_tensor(before, raw, torch.ones(2, 2))
+
     def test_wrp_projects_actual_step_residual(self) -> None:
         before = np.array([[1.0, 1.0, 1.0]], dtype=np.float16)
         raw = np.array([[3.0, 5.0, 7.0]], dtype=np.float16)

@@ -27,6 +27,8 @@ REGISTERED_METHODS = frozenset(
         "inflora",
         "cl_lora",
         "gorp",
+        "olora_bsr",
+        "sd_lora_bsr",
     }
 )
 

@@ -4,7 +4,11 @@ from typing import Any
 from sfor_cl.methods.base import NoOpStrategy
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.lora import CumulativeLora, LoraBlock
-from sfor_cl.models.task_blocks import TaskBlockManager, initialize_task_block
+from sfor_cl.models.task_blocks import (
+    BlockSpan,
+    TaskBlockManager,
+    initialize_task_block,
+)
 
 
 def olora_penalty(historical_a: Any, current_a: Any) -> Any:
@@ -74,3 +78,21 @@ class OLoraStrategy(NoOpStrategy):
             "task_blocks": {name: len(items) for name, items in self.blocks.items()},
             "block_spans": self.block_manager.spans,
         }
+
+    def load_state_dict(self, state: dict[str, object]) -> None:
+        self.weight = float(state["weight"])
+        self.base_rank = int(state["base_rank"])
+        self._historical_ranks = dict(state.get("historical_ranks", {}))
+        spans: dict[str, list[BlockSpan]] = {}
+        for name, values in dict(state.get("block_spans", {})).items():
+            spans[name] = [
+                value
+                if isinstance(value, BlockSpan)
+                else BlockSpan(
+                    int(value["start"]),
+                    int(value["stop"]),
+                    int(value["task_index"]),
+                )
+                for value in values
+            ]
+        self.block_manager.spans = spans
