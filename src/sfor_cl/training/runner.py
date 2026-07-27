@@ -460,6 +460,11 @@ def run_experiment(config: RootConfig) -> int:
     anchor_layer_inputs: dict[str, dict[str, list[Any]]] = {}
     mechanism_projectors: dict[str, Any] = {}
     resume = load_latest_stage(model, strategy, store)
+    restored_runtime_state = dict(resume.runtime_state)
+    restored_evaluation_costs = restored_runtime_state.pop("evaluation_costs", [])
+    if not isinstance(restored_evaluation_costs, list):
+        raise RuntimeError("checkpoint evaluation costs must be a list")
+    evaluation_costs.extend(restored_evaluation_costs)
     if resume.score_matrix is not None:
         restored_scores = np.asarray(resume.score_matrix, dtype=np.float64)
         if restored_scores.shape != score_matrix.shape:
@@ -611,8 +616,11 @@ def run_experiment(config: RootConfig) -> int:
             sequence_optimizer_step=context.sequence_optimizer_step,
             score_matrix=score_matrix,
             protocol_audit=protocol_audit.to_dict(),
+            optimizer_state=context.optimizer.state_dict(),
+            scheduler_state=context.scheduler.state_dict(),
             runtime_state={
                 "projectors": context.method_data.get("projectors", {}),
+                "evaluation_costs": list(evaluation_costs),
             },
         )
 
@@ -920,7 +928,7 @@ def run_experiment(config: RootConfig) -> int:
             return features
 
         engine.context.method_data["task_feature_collector"] = collect_task_features
-    engine.context.method_data.update(resume.runtime_state)
+    engine.context.method_data.update(restored_runtime_state)
     engine.context.sequence_optimizer_step = resume.sequence_optimizer_step
     engine.run(start_task_index=resume.next_task_index)
     probes.write(store.root / "probes" / "steps.parquet")

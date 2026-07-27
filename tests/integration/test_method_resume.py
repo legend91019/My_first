@@ -128,6 +128,26 @@ def _write_stage(
     )
 
 
+def test_stage_checkpoint_retains_closed_task_runtime_for_audit() -> None:
+    model = _TinyModel()
+    strategy = ReplayStrategy(capacity=3, seed=17)
+    optimizer_state = {"state": {0: {"step": 1}}, "param_groups": [{"lr": 0.01}]}
+    scheduler_state = {"last_epoch": 1, "_last_lr": [0.0]}
+
+    checkpoint = build_stage_checkpoint(
+        model,
+        strategy,
+        sequence_optimizer_step=1,
+        score_matrix=np.array([[0.75]]),
+        protocol_audit={"method": "replay_5pct", "tasks": []},
+        optimizer_state=optimizer_state,
+        scheduler_state=scheduler_state,
+    )
+
+    assert checkpoint["optimizer"] == optimizer_state
+    assert checkpoint["scheduler"] == scheduler_state
+
+
 def _context(model: nn.Module, task_index: int = 0) -> SimpleNamespace:
     return SimpleNamespace(
         task_index=task_index,

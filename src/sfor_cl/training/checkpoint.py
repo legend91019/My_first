@@ -48,6 +48,8 @@ def build_stage_checkpoint(
     sequence_optimizer_step: int,
     score_matrix: Any,
     protocol_audit: dict[str, Any],
+    optimizer_state: dict[str, Any] | None = None,
+    scheduler_state: dict[str, Any] | None = None,
     runtime_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     adapters: dict[str, dict[str, Any]] = {}
@@ -73,6 +75,8 @@ def build_stage_checkpoint(
         "sequence_optimizer_step": sequence_optimizer_step,
         "score_matrix": np.asarray(score_matrix).copy(),
         "protocol_audit": protocol_audit,
+        "optimizer": dict(optimizer_state or {}),
+        "scheduler": dict(scheduler_state or {}),
         "runtime_state": dict(runtime_state or {}),
     }
 
