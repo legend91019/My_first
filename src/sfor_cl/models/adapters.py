@@ -122,6 +122,7 @@ def expand_task_lora_block(
     handle: PeftLoraHandle,
     block_rank: int,
     base_rank: int,
+    initializer: Any | None = None,
 ) -> tuple[int, int]:
     try:
         import torch
@@ -133,8 +134,11 @@ def expand_task_lora_block(
     previous_scaling = float(handle.layer.scaling[handle.adapter_name])
     rank_before = old_a.shape[0]
     new_a_rows = old_a.new_empty((block_rank, old_a.shape[1]))
-    nn.init.kaiming_uniform_(new_a_rows, a=math.sqrt(5))
     new_b_columns = old_b.new_zeros((old_b.shape[0], block_rank))
+    if initializer is None:
+        nn.init.kaiming_uniform_(new_a_rows, a=math.sqrt(5))
+    else:
+        initializer(new_a_rows, new_b_columns)
     new_a = nn.Parameter(
         torch.cat((old_a.detach(), new_a_rows), dim=0), requires_grad=True
     )

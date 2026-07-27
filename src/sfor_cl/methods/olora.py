@@ -2,8 +2,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sfor_cl.methods.base import NoOpStrategy
-from sfor_cl.models.adapters import expand_task_lora_block, iter_peft_lora_handles
+from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.lora import CumulativeLora, LoraBlock
+from sfor_cl.models.task_blocks import TaskBlockManager, initialize_task_block
+
+
+def olora_penalty(historical_a: Any, current_a: Any) -> Any:
+    if historical_a.numel() == 0:
+        return current_a.new_zeros(())
+    return (historical_a @ current_a.T).abs().sum()
 
 
 @dataclass(slots=True)
@@ -12,7 +19,9 @@ class OLoraStrategy(NoOpStrategy):
     blocks: dict[str, list[LoraBlock]] = field(default_factory=dict)
     base_rank: int = 8
     _historical_ranks: dict[str, int] = field(default_factory=dict)
-    _hooks: list[Any] = field(default_factory=list)
+    block_manager: TaskBlockManager = field(
+        default_factory=TaskBlockManager, init=False, repr=False
+    )
 
     protects_b = True
     projects_a = False
@@ -29,55 +38,33 @@ class OLoraStrategy(NoOpStrategy):
     def before_task(self, context: Any) -> None:
         if context.model is None:
             return
-        self._hooks.clear()
+        self.block_manager.begin_task(
+            context.model,
+            context.task_index,
+            self.base_rank,
+            initialize_task_block,
+        )
+        self.block_manager.snapshot_history(context.model)
         for handle in iter_peft_lora_handles(context.model):
-            if context.task_index > 0:
-                before, _ = expand_task_lora_block(
-                    handle, self.base_rank, self.base_rank
-                )
-            else:
-                before = 0
-            self._historical_ranks[handle.name] = before
-            if before:
-                self._hooks.append(
-                    handle.a.register_hook(
-                        lambda gradient, rank=before: gradient.index_fill(
-                            0,
-                            gradient.new_tensor(
-                                range(rank), dtype=__import__("torch").long
-                            ),
-                            0,
-                        )
-                    )
-                )
-                self._hooks.append(
-                    handle.b.register_hook(
-                        lambda gradient, rank=before: gradient.index_fill(
-                            1,
-                            gradient.new_tensor(
-                                range(rank), dtype=__import__("torch").long
-                            ),
-                            0,
-                        )
-                    )
-                )
+            self._historical_ranks[handle.name] = self.block_manager.current(
+                handle.name
+            ).start
 
     def augment_loss(self, loss: Any, context: Any) -> Any:
         if context.task_index == 0 or context.model is None:
             return loss
         penalty = 0.0
         for handle in iter_peft_lora_handles(context.model):
-            rank = self._historical_ranks[handle.name]
-            historical = handle.a[:rank].float()
-            current = handle.a[rank:].float()
-            penalty = penalty + (current @ historical.T).square().sum()
+            span = self.block_manager.current(handle.name)
+            historical = handle.a[: span.start].float()
+            current = handle.a[span.start : span.stop].float()
+            penalty = penalty + olora_penalty(historical, current)
         return loss + self.weight * penalty
 
     def after_task(self, context: Any) -> None:
-        del context
-        for hook in self._hooks:
-            hook.remove()
-        self._hooks.clear()
+        if context.model is not None:
+            self.block_manager.assert_history_unchanged(context.model)
+        self.block_manager.remove_hooks()
 
     def state_dict(self) -> dict[str, object]:
         return {
@@ -85,4 +72,5 @@ class OLoraStrategy(NoOpStrategy):
             "base_rank": self.base_rank,
             "historical_ranks": self._historical_ranks,
             "task_blocks": {name: len(items) for name, items in self.blocks.items()},
+            "block_spans": self.block_manager.spans,
         }

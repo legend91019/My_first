@@ -134,7 +134,9 @@ class RevisionProtocolTest(unittest.TestCase):
         method = create_method(
             "n_lora", MethodConfig(name="n_lora", n_lora_l1_weight=0.1)
         )
-        method._historical_ranks["block.q_proj"] = 0
+        from sfor_cl.models.task_blocks import BlockSpan
+
+        method.block_manager.spans["block.q_proj"] = [BlockSpan(0, 1, 0)]
         augmented = method.augment_loss(
             torch.tensor(0.0), SimpleNamespace(task_index=0, model=Model())
         )
