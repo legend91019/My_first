@@ -57,6 +57,46 @@ class HistoricalFeatureCollector:
         self._attention_mask: Any | None = None
         self.last_projector_diagnostics: dict[str, Any] = {}
 
+    def state_dict(self) -> dict[str, Any]:
+        return {
+            "sample_budget": self.sample_budget,
+            "samples": {
+                name: [chunk.detach().float().cpu().clone() for chunk in chunks]
+                for name, chunks in self.samples.items()
+            },
+        }
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError("PyTorch is required to restore features") from exc
+        sample_budget = int(state.get("sample_budget", 0))
+        if sample_budget <= 0:
+            raise ValueError("feature sample budget must be positive")
+        raw_samples = state.get("samples", {})
+        if not isinstance(raw_samples, dict):
+            raise ValueError("feature collector samples must be a mapping")
+        restored: dict[str, list[Any]] = {}
+        for name, chunks in raw_samples.items():
+            if not isinstance(name, str) or not isinstance(chunks, list):
+                raise ValueError("feature collector samples have invalid structure")
+            restored[name] = []
+            for chunk in chunks:
+                tensor = torch.as_tensor(chunk).detach().float().cpu().clone()
+                if tensor.ndim != 2:
+                    raise ValueError("checkpoint feature samples must be matrices")
+                if not torch.isfinite(tensor).all():
+                    raise ValueError(
+                        f"checkpoint feature samples for {name} contain NaN or Inf"
+                    )
+                restored[name].append(tensor)
+        self.remove_hooks()
+        self.sample_budget = sample_budget
+        self.samples = restored
+        self._task_counts = {}
+        self.last_projector_diagnostics = {}
+
     def set_attention_mask(self, mask: Any | None) -> None:
         if mask is None:
             self._attention_mask = None

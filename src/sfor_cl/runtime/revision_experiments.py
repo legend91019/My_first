@@ -19,6 +19,7 @@ QWEN3_DENSE_RELATIVE_RANKS = (
 )
 MAIN_METHODS = (
     "seq_lora",
+    "inc_lora",
     "replay_5pct",
     "lwf",
     "ewc",
@@ -30,11 +31,13 @@ MAIN_METHODS = (
     "cl_lora",
     "gorp",
     "sfor",
+    "mature_sfor",
     "olora_bsr",
     "sd_lora_bsr",
 )
 
 TASK_BLOCK_METHODS = (
+    "inc_lora",
     "olora",
     "n_lora",
     "sd_lora",
@@ -55,6 +58,7 @@ def _grid(
     ranks: tuple[int, ...] = (8,),
     orders: tuple[str, ...] = ("canonical",),
     variants: tuple[str, ...] = ("default",),
+    overrides: tuple[str, ...] = (),
 ) -> tuple[ExperimentCell, ...]:
     return tuple(
         ExperimentCell(
@@ -68,6 +72,7 @@ def _grid(
             variant=variant,
             artifacts=(artifact,),
             namespace="revision",
+            overrides=overrides,
         )
         for model, benchmark, method, seed, rank, order, variant in itertools.product(
             models, benchmarks, methods, seeds, ranks, orders, variants
@@ -166,6 +171,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                 ranks=(2,),
                 orders=("order_1", "order_2", "order_3"),
                 variants=("fixed_total_rank",),
+                overrides=("method.alpha=4",),
             )
             + _grid(
                 "fixed_total_rank",
@@ -176,10 +182,22 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                     method
                     for method in MAIN_METHODS
                     if method not in TASK_BLOCK_METHODS
+                    and method != "mature_sfor"
                 ),
                 ranks=(8,),
                 orders=("order_1", "order_2", "order_3"),
                 variants=("fixed_total_rank",),
+            )
+            + _grid(
+                "fixed_total_rank",
+                "revision_fixed_total_rank",
+                models=("qwen3_4b_base", "qwen3_8b_base"),
+                benchmarks=("standard_cl_4",),
+                methods=("mature_sfor",),
+                ranks=(8,),
+                orders=("order_1", "order_2", "order_3"),
+                variants=("fixed_total_rank",),
+                overrides=("method.max_rank=8",),
             )
         ),
         "references": _grid(

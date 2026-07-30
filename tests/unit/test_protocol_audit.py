@@ -51,7 +51,9 @@ def _task(**overrides: object) -> TaskAudit:
 
 
 def test_main_provenance_is_complete_and_marks_adaptations() -> None:
-    assert len(MAIN_PROVENANCE) == 14
+    assert len(MAIN_PROVENANCE) == 16
+    assert MAIN_PROVENANCE["inc_lora"].label == "Incremental LoRA"
+    assert MAIN_PROVENANCE["mature_sfor"].label == "Mature SFOR"
     for name in ("sd_lora", "inflora", "cl_lora"):
         assert MAIN_PROVENANCE[name].adaptation == "causal_lm_adaptation"
     assert MAIN_PROVENANCE["cl_lora"].omissions == (
@@ -195,7 +197,9 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
     selected = apply_validation_selection_lock(main, lock_path)
 
     assert lock_path.is_file()
-    assert len(lock["methods"]) == 14
+    assert len(lock["methods"]) == 16
+    assert lock["methods"]["inc_lora"]["selection_mode"] == "fixed_official"
+    assert lock["methods"]["mature_sfor"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["ewc"]["selection_mode"] == "validation_selected"
     assert "method.ewc_lambda=10000.0" in next(
         cell.overrides for cell in selected if cell.method == "ewc"
@@ -232,7 +236,7 @@ def test_main_selection_lock_rejects_missing_or_incomplete_files(
         apply_validation_selection_lock(cells, tmp_path / "missing.json")
     incomplete = tmp_path / "incomplete.json"
     incomplete.write_text(json.dumps({"schema_version": 1, "methods": {}}))
-    with pytest.raises(ValueError, match="all 14"):
+    with pytest.raises(ValueError, match="all 16"):
         apply_validation_selection_lock(cells, incomplete)
 
 

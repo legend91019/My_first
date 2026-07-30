@@ -60,10 +60,18 @@ VALIDATION_GRIDS = {
     "sd_lora_bsr": ({"tau": 0.90}, {"tau": 0.93}, {"tau": 0.95}, {"tau": 0.97}),
 }
 FIXED_OFFICIAL_METHODS = frozenset(
-    {"seq_lora", "replay_5pct", "projected_lora", "sd_lora"}
+    {
+        "seq_lora",
+        "inc_lora",
+        "replay_5pct",
+        "projected_lora",
+        "sd_lora",
+        "mature_sfor",
+    }
 )
 MAIN_SELECTION_METHODS = (
     "seq_lora",
+    "inc_lora",
     "replay_5pct",
     "lwf",
     "ewc",
@@ -75,6 +83,7 @@ MAIN_SELECTION_METHODS = (
     "cl_lora",
     "gorp",
     "sfor",
+    "mature_sfor",
     "olora_bsr",
     "sd_lora_bsr",
 )
@@ -309,7 +318,10 @@ def _validated_lock(lock_path: Path) -> dict[str, Any]:
         or not isinstance(methods, dict)
         or set(methods) != set(MAIN_SELECTION_METHODS)
     ):
-        raise ValueError("selection lock must contain all 14 approved methods")
+        raise ValueError(
+            "selection lock must contain all "
+            f"{len(MAIN_SELECTION_METHODS)} approved methods"
+        )
     split_hash = lock.get("validation_split_hash")
     if not isinstance(split_hash, str) or not split_hash:
         raise ValueError("selection lock has no validation split hash")

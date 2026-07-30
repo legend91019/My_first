@@ -67,8 +67,9 @@ class ContinualEngine:
             self.context.task_name = task_name
             self.context.method_data["task_started_at"] = time.perf_counter()
             self.context.method_data["task_auxiliary_start"] = (
-                self.context.method_data.get("inflora_auxiliary_forwards", 0)
+                self.context.method_data.get("auxiliary_forwards", 0)
             )
+            self.context.method_data.pop("history_check_passed", None)
             try:
                 import torch
 
@@ -110,6 +111,7 @@ class ContinualEngine:
                     f"{runtime.planned_steps} for task {task_name}"
                 )
             self.strategy.after_task(self.context)
+            self.context.method_data["history_check_passed"] = True
             self.context.method_data["task_training_finished_at"] = time.perf_counter()
             self.callbacks.evaluate_stage(self.context)
             self.callbacks.save_stage(self.context)

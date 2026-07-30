@@ -1,9 +1,13 @@
 import json
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.run_revision_slice import prepare_execution_cells
+from sfor_cl.config.presets import compose_paper_config
+from sfor_cl.runtime.manifest import config_hash
 from sfor_cl.runtime.slice_runner import (
     build_command,
     completed_cell_ids,
@@ -21,11 +25,12 @@ class SliceRunnerTest(unittest.TestCase):
             seed=42,
         )
 
-        self.assertEqual(len(cells), 14)
+        self.assertEqual(len(cells), 16)
         self.assertEqual(
             tuple(cell.method for cell in cells),
             (
                 "seq_lora",
+                "inc_lora",
                 "replay_5pct",
                 "lwf",
                 "ewc",
@@ -37,6 +42,7 @@ class SliceRunnerTest(unittest.TestCase):
                 "cl_lora",
                 "gorp",
                 "sfor",
+                "mature_sfor",
                 "olora_bsr",
                 "sd_lora_bsr",
             ),
@@ -70,6 +76,53 @@ class SliceRunnerTest(unittest.TestCase):
 
             self.assertEqual(completed_cell_ids(root), {"cell-complete"})
 
+    def test_completed_cells_require_matching_config_and_artifacts(self) -> None:
+        cell = select_cells(
+            "main",
+            model="qwen3_4b_base",
+            benchmark="standard_cl_4",
+            method="seq_lora",
+            order="order_1",
+            seed=42,
+        )[0]
+        expected = asdict(compose_paper_config(cell.command().split()[4:]))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = root / "valid"
+            (valid / "metrics").mkdir(parents=True)
+            (valid / "metrics" / "task_score_matrix.csv").write_text("score")
+            (valid / "metrics" / "summary.json").write_text("{}")
+            for index, task in enumerate(expected["benchmark"]["tasks"]):
+                stage = valid / "stages" / f"stage_{index + 1:02d}"
+                stage.mkdir(parents=True)
+                (stage / "stage.json").write_text(
+                    json.dumps({"stage_index": index, "task": task["name"]})
+                )
+                (stage / "training_state.pt").write_bytes(b"checkpoint")
+            (valid / "manifest.json").write_text(
+                json.dumps(
+                    {"status": "complete", "config_hash": config_hash(expected)}
+                )
+            )
+            (valid / "resolved_config.yaml").write_text(json.dumps(expected))
+            stale = root / "stale"
+            stale.mkdir()
+            stale_config = json.loads(json.dumps(expected))
+            stale_config["method"]["name"] = "ewc"
+            (stale / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "status": "complete",
+                        "config_hash": config_hash(stale_config),
+                    }
+                )
+            )
+            (stale / "resolved_config.yaml").write_text(json.dumps(stale_config))
+
+            completed = completed_cell_ids(root, (cell,))
+
+        self.assertEqual(completed, {cell.cell_id})
+
     def test_build_command_replaces_python_executable(self) -> None:
         cells = select_cells(
             "main",
@@ -97,6 +150,26 @@ class SliceRunnerTest(unittest.TestCase):
             missing = Path(directory) / "missing.json"
             with self.assertRaisesRegex(FileNotFoundError, "selection lock"):
                 prepare_execution_cells("main", cells, missing)
+
+    def test_fixed_total_execution_applies_the_main_selection_lock(self) -> None:
+        cells = select_cells(
+            "fixed_total_rank",
+            model="qwen3_4b_base",
+            benchmark="standard_cl_4",
+            method="inflora",
+            order="order_1",
+            seed=42,
+        )
+        lock = Path("selection.json")
+
+        with patch(
+            "scripts.run_revision_slice.apply_validation_selection_lock",
+            return_value=cells,
+        ) as apply_lock:
+            selected = prepare_execution_cells("fixed_total_rank", cells, lock)
+
+        self.assertEqual(selected, cells)
+        apply_lock.assert_called_once_with(cells, lock)
 
 
 if __name__ == "__main__":

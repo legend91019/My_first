@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def prepare_execution_cells(recipe: str, cells: tuple, lock_path: Path) -> tuple:
-    if recipe.removeprefix("revision/") == "main":
+    if recipe.removeprefix("revision/") in {"main", "fixed_total_rank"}:
         return apply_validation_selection_lock(cells, lock_path)
     return cells
 

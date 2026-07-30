@@ -319,10 +319,18 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(
             {cell.order for cell in cells}, {"order_1", "order_2", "order_3"}
         )
+        self.assertEqual(len(cells), 288)
+        counts = {
+            method: sum(cell.method == method for cell in cells)
+            for method in {cell.method for cell in cells}
+        }
+        self.assertEqual(counts["inc_lora"], 18)
+        self.assertEqual(counts["mature_sfor"], 18)
 
     def test_fixed_total_rank_matches_four_task_capacity(self) -> None:
         cells = expand_revision_recipe("fixed_total_rank")
         task_block = {
+            "inc_lora",
             "olora",
             "n_lora",
             "sd_lora",
@@ -338,6 +346,20 @@ class RevisionProtocolTest(unittest.TestCase):
         )
         self.assertTrue(
             all(cell.rank * 4 == 8 for cell in cells if cell.method in task_block)
+        )
+        self.assertTrue(
+            all(
+                "method.alpha=4" in cell.overrides
+                for cell in cells
+                if cell.method in task_block
+            )
+        )
+        self.assertTrue(
+            all(
+                "method.max_rank=8" in cell.overrides
+                for cell in cells
+                if cell.method == "mature_sfor"
+            )
         )
 
     def test_baseline_validation_has_four_train_holdout_candidates_per_method(

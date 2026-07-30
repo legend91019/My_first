@@ -1,9 +1,12 @@
 import json
 import subprocess
 from collections.abc import Iterable
+from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from sfor_cl.runtime.experiments import ExperimentCell
+from sfor_cl.runtime.manifest import config_hash
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
 
 
@@ -31,10 +34,20 @@ def select_cells(
     return selected
 
 
-def completed_cell_ids(runs_root: Path) -> set[str]:
+def completed_cell_ids(
+    runs_root: Path, cells: Iterable[ExperimentCell] | None = None
+) -> set[str]:
     completed: set[str] = set()
     if not runs_root.is_dir():
         return completed
+    expected: dict[str, dict[str, Any]] | None = None
+    if cells is not None:
+        from sfor_cl.config.presets import compose_paper_config
+
+        expected = {
+            cell.cell_id: asdict(compose_paper_config(cell.command().split()[4:]))
+            for cell in cells
+        }
     for manifest_path in runs_root.glob("*/manifest.json"):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -46,11 +59,48 @@ def completed_cell_ids(runs_root: Path) -> set[str]:
                 )
             )
             cell_id = resolved.get("experiment", {}).get("cell_id")
-            if isinstance(cell_id, str) and cell_id:
-                completed.add(cell_id)
+            if not isinstance(cell_id, str) or not cell_id:
+                continue
+            if expected is not None:
+                expected_config = expected.get(cell_id)
+                if expected_config is None:
+                    continue
+                expected_hash = config_hash(expected_config)
+                if (
+                    manifest.get("config_hash") != expected_hash
+                    or config_hash(resolved) != expected_hash
+                    or not _has_complete_artifacts(
+                        manifest_path.parent, expected_config
+                    )
+                ):
+                    continue
+            completed.add(cell_id)
         except (OSError, json.JSONDecodeError):
             continue
     return completed
+
+
+def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
+    required = (
+        run_root / "metrics" / "task_score_matrix.csv",
+        run_root / "metrics" / "summary.json",
+    )
+    if not all(path.is_file() for path in required):
+        return False
+    tasks = config.get("benchmark", {}).get("tasks", [])
+    for index, task in enumerate(tasks):
+        stage = run_root / "stages" / f"stage_{index + 1:02d}"
+        if not (stage / "training_state.pt").is_file():
+            return False
+        try:
+            payload = json.loads((stage / "stage.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if payload.get("stage_index") != index or payload.get("task") != task.get(
+            "name"
+        ):
+            return False
+    return True
 
 
 def build_command(cell: ExperimentCell, python_executable: str) -> list[str]:
@@ -66,7 +116,8 @@ def run_cells(
     runs_root: Path,
     logs_root: Path,
 ) -> tuple[str, ...]:
-    completed = completed_cell_ids(runs_root)
+    cells = tuple(cells)
+    completed = completed_cell_ids(runs_root, cells)
     logs_root.mkdir(parents=True, exist_ok=True)
     skipped: list[str] = []
     for cell in cells:

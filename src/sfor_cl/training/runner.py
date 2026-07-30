@@ -24,6 +24,7 @@ from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
 from sfor_cl.probes.anchors import LayerInputCollector
 from sfor_cl.probes.recorder import ProbeRecorder
+from sfor_cl.runtime.data_integrity import verify_dataset_content
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
 from sfor_cl.runtime.validation_selection import (
     require_main_selection,
@@ -47,6 +48,20 @@ from sfor_cl.training.scheduler import (
     build_linear_scheduler,
     optimizer_step_count,
 )
+
+
+def restore_feature_collector(
+    method_name: str, runtime_state: dict[str, Any]
+) -> HistoricalFeatureCollector | None:
+    if not requires_feature_collector(method_name):
+        return None
+    collector = HistoricalFeatureCollector(256)
+    saved = runtime_state.pop("feature_collector", None)
+    if saved is not None:
+        if not isinstance(saved, dict):
+            raise RuntimeError("checkpoint feature collector state must be a mapping")
+        collector.load_state_dict(saved)
+    return collector
 
 
 def batched_rows(rows: Iterable[Any], batch_size: int) -> Iterator[tuple[Any, ...]]:
@@ -231,6 +246,25 @@ def preflight_assets(config: RootConfig) -> None:
     if missing:
         commands = "; ".join(f"python data/download.py {name}" for name in missing)
         raise FileNotFoundError(f"missing prepared datasets: {missing}; run {commands}")
+    if config.experiment.variant in {"main_outcomes", "fixed_total_rank"}:
+        content_lock = Path("data/content_lock.json")
+        if not content_lock.is_file():
+            raise FileNotFoundError(
+                "missing prepared-data content lock; run "
+                "python data/build_content_lock.py"
+            )
+        content_assets = json.loads(
+            content_lock.read_text(encoding="utf-8")
+        ).get("assets", {})
+        missing_content = [
+            task.name
+            for task in config.benchmark.tasks
+            if task.name not in content_assets
+        ]
+        if missing_content:
+            raise FileNotFoundError(
+                f"prepared-data content lock is missing {missing_content}"
+            )
 
 
 class _TokenizedRows:
@@ -296,9 +330,32 @@ def _load_splits(
     train_loaders: dict[str, Any] = {}
     test_rows: dict[str, Any] = {}
     validation_tasks: list[tuple[str, tuple[int, ...]]] = []
+    content_assets: dict[str, Any] = {}
+    if config.experiment.variant in {"main_outcomes", "fixed_total_rank"}:
+        content_assets = json.loads(
+            Path("data/content_lock.json").read_text(encoding="utf-8")
+        )["assets"]
     for task_index, task in enumerate(config.benchmark.tasks):
         root = Path("data/prepared") / task.name
         train = load_from_disk(root / "train")
+        test = (
+            None
+            if config.experiment.variant == "validation_only"
+            else load_from_disk(root / "test")
+        )
+        if content_assets:
+            if test is None:
+                raise RuntimeError("content-locked experiment has no test split")
+            verify_dataset_content(
+                train,
+                content_assets[task.name]["train"],
+                expected_rows=task.train_samples,
+            )
+            verify_dataset_content(
+                test,
+                content_assets[task.name]["test"],
+                expected_rows=task.test_samples,
+            )
         if config.experiment.variant == "validation_only":
             selected = validation_indices(len(train), task_index=task_index)
             validation_tasks.append((task.name, selected))
@@ -308,7 +365,9 @@ def _load_splits(
                 [index for index in range(len(train)) if index not in selected_set]
             )
         else:
-            test_rows[task.name] = load_from_disk(root / "test")
+            if test is None:
+                raise RuntimeError("test split is unavailable outside validation")
+            test_rows[task.name] = test
         dataset = _TokenizedRows(train, task.name, tokenizer)
         generator = __import__("torch").Generator().manual_seed(config.seed)
         train_loaders[task.name] = DataLoader(
@@ -359,8 +418,9 @@ def _score_predictions(
         return sum(
             rouge_l_f1(p, r) for p, r in zip(predictions, references, strict=True)
         ) / len(references), 0
-    labels = tuple(sorted(set(references)))
-    return class_accuracy(predictions, references, labels)
+    if not task.labels:
+        raise ValueError(f"classification task {task.name} has no schema labels")
+    return class_accuracy(predictions, references, task.labels)
 
 
 def _evaluate_task(
@@ -520,6 +580,9 @@ def run_experiment(config: RootConfig) -> int:
                 collector.set_attention_mask(None)
         if config.method.name in {"lwf", "cl_lora"} and engine.context.task_index > 0:
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
+            engine.context.method_data["auxiliary_forwards"] = (
+                engine.context.method_data.get("auxiliary_forwards", 0) + 1
+            )
             distillation = masked_token_kl(
                 output.logits,
                 teacher.logits,
@@ -681,12 +744,12 @@ def run_experiment(config: RootConfig) -> int:
             training_examples=len(train_loaders[context.task_name].dataset),
             replay_replacements=context.method_data.get("replay_replacement_count", 0),
             fisher_examples=fisher_examples,
-            auxiliary_forwards=context.method_data.get("inflora_auxiliary_forwards", 0)
+            auxiliary_forwards=context.method_data.get("auxiliary_forwards", 0)
             - context.method_data.get("task_auxiliary_start", 0),
             svd_count=svd_count,
             method_resources=method_resources,
             loss_components={"ce": float(sum(losses) / len(losses)) if losses else 0.0},
-            history_unchanged=True,
+            history_unchanged=context.method_data["history_check_passed"],
             wrp_post_violation=max(
                 (value[1] for value in violations.values()), default=0.0
             ),
@@ -707,6 +770,11 @@ def run_experiment(config: RootConfig) -> int:
             runtime_state={
                 "projectors": context.method_data.get("projectors", {}),
                 "evaluation_costs": list(evaluation_costs),
+                "feature_collector": (
+                    context.method_data["feature_collector"].state_dict()
+                    if "feature_collector" in context.method_data
+                    else None
+                ),
             },
         )
 
@@ -973,10 +1041,11 @@ def run_experiment(config: RootConfig) -> int:
         epochs=config.trainer.epochs,
         model=model,
     )
-    if requires_feature_collector(config.method.name):
-        engine.context.method_data["feature_collector"] = HistoricalFeatureCollector(
-            256
-        )
+    feature_collector = restore_feature_collector(
+        config.method.name, restored_runtime_state
+    )
+    if feature_collector is not None:
+        engine.context.method_data["feature_collector"] = feature_collector
     if config.method.name == "ewc":
 
         def estimate_fisher(task_name: str) -> EwcState:
@@ -996,7 +1065,7 @@ def run_experiment(config: RootConfig) -> int:
         )
     if config.method.name == "inflora":
         engine.context.method_data["total_tasks"] = len(tasks)
-        engine.context.method_data["inflora_auxiliary_forwards"] = 0
+        engine.context.method_data.setdefault("auxiliary_forwards", 0)
 
         def collect_task_features(task_name: str, phase: str) -> dict[str, np.ndarray]:
             features, forwards = collect_masked_task_features(
@@ -1007,7 +1076,7 @@ def run_experiment(config: RootConfig) -> int:
                 sample_budget=config.method.inflora_feature_samples,
                 device=_model_input_device(model),
             )
-            engine.context.method_data["inflora_auxiliary_forwards"] += forwards
+            engine.context.method_data["auxiliary_forwards"] += forwards
             engine.context.method_data.setdefault("inflora_feature_passes", []).append(
                 {"task": task_name, "phase": phase, "forwards": forwards}
             )

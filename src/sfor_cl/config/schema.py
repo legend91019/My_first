@@ -16,6 +16,7 @@ class TaskConfig:
     metric: str = "class_accuracy"
     train_samples: int = 2_000
     test_samples: int = 500
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

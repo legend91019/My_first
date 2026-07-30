@@ -169,3 +169,9 @@ class MatureSforStrategy(SforStrategy):
             "expansion_step": self.expansion_step,
             "rank_events": self.rank_events,
         }
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        super().load_state_dict(state)
+        self.max_rank = int(state["max_rank"])
+        self.expansion_step = int(state["expansion_step"])
+        self.rank_events = [dict(event) for event in state.get("rank_events", [])]

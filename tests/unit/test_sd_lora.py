@@ -83,6 +83,49 @@ def test_block_mixture_forward_hook_matches_manual_delta_and_registers_gates() -
     assert state["current_gate"].item() == pytest.approx(0.8)
 
 
+def test_promoting_current_block_preserves_the_layer_function() -> None:
+    layer = TinyPeftLayer(rank=1)
+    handle = PeftLoraHandle("block.q_proj", layer)
+    spans = [BlockSpan(0, 1, 0)]
+    with torch.no_grad():
+        layer.base_layer.weight.copy_(torch.eye(2))
+        handle.a.copy_(torch.tensor([[3.0, 0.0]]))
+        handle.b.copy_(torch.tensor([[4.0], [1.0]]))
+    controller = BlockMixtureController(
+        handle,
+        spans,
+        historical_gates=[],
+        current_gate=torch.tensor(0.8),
+    )
+    layer.add_module("sd_lora_mixture", controller)
+    controller.install()
+    values = torch.tensor([[1.0, 2.0]])
+
+    before = layer(values).detach().clone()
+    controller.promote_current()
+    after = layer(values).detach().clone()
+
+    torch.testing.assert_close(after, before)
+
+
+def test_promoted_and_restored_historical_gates_are_frozen() -> None:
+    layer = TinyPeftLayer(rank=2)
+    handle = PeftLoraHandle("block.q_proj", layer)
+    controller = BlockMixtureController(
+        handle,
+        [BlockSpan(0, 1, 0), BlockSpan(1, 2, 1)],
+        historical_gates=[torch.tensor(0.7)],
+        current_gate=torch.tensor(0.8),
+    )
+
+    assert not controller.historical_gates[0].requires_grad
+    assert controller.current_gate.requires_grad
+
+    controller.promote_current()
+
+    assert all(not gate.requires_grad for gate in controller.historical_gates)
+
+
 def test_sd_lora_strategy_gate_state_round_trips_before_model_rebuild() -> None:
     state = {
         "base_rank": 2,

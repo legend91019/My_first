@@ -198,6 +198,64 @@ class OptimizerStepTest(unittest.TestCase):
         self.assertLess(events.index("after_task"), events.index("evaluate"))
         self.assertLess(events.index("evaluate"), events.index("save"))
 
+    def test_engine_tracks_generic_auxiliary_forward_baseline(self) -> None:
+        events: list[str] = []
+
+        def loss(task: str, batch: int) -> FakeLoss:
+            del task, batch
+            engine.context.method_data["auxiliary_forwards"] += 1
+            return FakeLoss(events)
+
+        callbacks = EngineCallbacks(
+            batches=lambda task, epoch: (0,),
+            planned_steps=lambda task: 1,
+            build_task_runtime=lambda context, planned: TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events), planned
+            ),
+            loss=loss,
+            save_stage=lambda context: None,
+            evaluate_stage=lambda context: None,
+        )
+        engine = ContinualEngine(
+            tasks=("task",),
+            strategy=RecordingStrategy(events),
+            callbacks=callbacks,
+            accumulation=1,
+            epochs=1,
+        )
+        engine.context.method_data["auxiliary_forwards"] = 5
+
+        context = engine.run()
+
+        self.assertEqual(context.method_data["task_auxiliary_start"], 5)
+
+    def test_engine_records_history_check_only_after_strategy_after_task(self) -> None:
+        events: list[str] = []
+        observed: list[bool] = []
+        callbacks = EngineCallbacks(
+            batches=lambda task, epoch: (0,),
+            planned_steps=lambda task: 1,
+            build_task_runtime=lambda context, planned: TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events), planned
+            ),
+            loss=lambda task, batch: FakeLoss(events),
+            save_stage=lambda context: observed.append(
+                context.method_data["history_check_passed"]
+            ),
+            evaluate_stage=lambda context: None,
+        )
+        engine = ContinualEngine(
+            tasks=("task",),
+            strategy=RecordingStrategy(events),
+            callbacks=callbacks,
+            accumulation=1,
+            epochs=1,
+        )
+
+        engine.run()
+
+        self.assertEqual(observed, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

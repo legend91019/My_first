@@ -67,7 +67,9 @@ class BlockMixtureController(nn.Module):
         self.spans = list(spans)
         self.historical_gates = nn.ParameterList(
             [
-                nn.Parameter(torch.as_tensor(gate).detach().clone())
+                nn.Parameter(
+                    torch.as_tensor(gate).detach().clone(), requires_grad=False
+                )
                 for gate in historical_gates
             ]
         )
@@ -89,9 +91,22 @@ class BlockMixtureController(nn.Module):
         self._hook = layer.register_forward_hook(self._replace_delta)
 
     def promote_current(self) -> None:
+        import torch
+
         if self.current_gate is None:
             raise RuntimeError("SD-LoRA current gate already promoted")
-        gate = self.current_gate
+        if not self.spans:
+            raise RuntimeError("SD-LoRA cannot promote a block without a span")
+        span = self.spans[-1]
+        a = self.handle.a[span.start : span.stop]
+        b = self.handle.b[:, span.start : span.stop]
+        norm = a.float().norm() * b.float().norm()
+        if not torch.isfinite(norm) or norm.item() <= 0.0:
+            raise FloatingPointError("SD-LoRA current direction has invalid norm")
+        gate = nn.Parameter(
+            (self.current_gate.detach().float() * norm).to(self.current_gate.dtype),
+            requires_grad=False,
+        )
         self.register_parameter("current_gate", None)
         self.historical_gates.append(gate)
 

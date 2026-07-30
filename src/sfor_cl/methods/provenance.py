@@ -18,6 +18,7 @@ def _internal(label: str) -> MethodProvenance:
 MAIN_PROVENANCE = MappingProxyType(
     {
         "seq_lora": _internal("Sequential LoRA"),
+        "inc_lora": _internal("Incremental LoRA"),
         "replay_5pct": _internal("Replay-5%"),
         "lwf": _internal("LwF"),
         "ewc": _internal("EWC"),
@@ -57,6 +58,7 @@ MAIN_PROVENANCE = MappingProxyType(
             "GORP", "Wcxwcxw/GORP", "d4dbcdde8df6faea54c39823379a3003296fec7f"
         ),
         "sfor": _internal("SFOR (Projected LoRA + BSR)"),
+        "mature_sfor": _internal("Mature SFOR"),
         "olora_bsr": _internal("O-LoRA + BSR"),
         "sd_lora_bsr": _internal("SD-LoRA + BSR"),
     }

@@ -1,6 +1,8 @@
 import unittest
 
+from sfor_cl.config.schema import TaskConfig
 from sfor_cl.evaluation.parsers import parse_class_label
+from sfor_cl.training.runner import _score_predictions
 
 
 class ClassLabelParserTest(unittest.TestCase):
@@ -14,6 +16,20 @@ class ClassLabelParserTest(unittest.TestCase):
         labels = tuple(str(index) for index in range(14))
 
         self.assertIsNone(parse_class_label("either 1 or 10", labels))
+
+    def test_classification_parsing_uses_schema_labels(
+        self,
+    ) -> None:
+        task = TaskConfig(
+            name="dbpedia_14",
+            metric="class_accuracy",
+            labels=tuple(str(index) for index in range(14)),
+        )
+
+        score, failures = _score_predictions(task, ["13"], ["0"])
+
+        self.assertEqual(score, 0.0)
+        self.assertEqual(failures, 0)
 
 
 if __name__ == "__main__":

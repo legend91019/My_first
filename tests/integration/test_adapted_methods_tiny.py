@@ -55,12 +55,14 @@ def test_sd_lora_two_task_step_trains_current_block_and_gates_only() -> None:
     assert torch.count_nonzero(current.a.grad[1:]).item() > 0
     assert torch.count_nonzero(current.b.grad[:, 1:]).item() > 0
     controller = strategy.controllers["block.q_proj"]
-    assert controller.historical_gates[0].grad.abs().item() > 0
+    historical_gate = controller.historical_gates[0].detach().clone()
+    assert controller.historical_gates[0].grad is None
     assert controller.current_gate.grad.abs().item() > 0
     optimizer.step()
 
     assert torch.equal(current.a[:1], historical_a)
     assert torch.equal(current.b[:, :1], historical_b)
+    assert torch.equal(controller.historical_gates[0], historical_gate)
     strategy.after_task(context)
 
 

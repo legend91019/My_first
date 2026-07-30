@@ -86,6 +86,37 @@ class FeatureSubspaceTest(unittest.TestCase):
         self.assertGreater(diagnostics["duration_seconds"], 0.0)
         self.assertEqual(diagnostics["peak_elements"], 4)
 
+    def test_feature_collector_resume_matches_uninterrupted_projector(self) -> None:
+        first_task = torch.tensor([[[3.0, 0.0], [0.0, 2.0]]])
+        second_task = torch.tensor([[[1.0, 1.0], [0.5, 0.0]]])
+        mask = torch.ones(1, 2, dtype=torch.long)
+        uninterrupted = HistoricalFeatureCollector(sample_budget_per_layer=8)
+        uninterrupted.set_attention_mask(mask)
+        uninterrupted.capture("layer", first_task)
+
+        restored = HistoricalFeatureCollector(sample_budget_per_layer=1)
+        restored.load_state_dict(uninterrupted.state_dict())
+        for collector in (uninterrupted, restored):
+            collector.set_attention_mask(mask)
+            collector.capture("layer", second_task)
+
+        expected = uninterrupted.projectors(tau=0.9, k_min=1, max_k=2)
+        actual = restored.projectors(tau=0.9, k_min=1, max_k=2)
+
+        self.assertEqual(restored.sample_budget, 8)
+        torch.testing.assert_close(actual["layer"], expected["layer"])
+
+    def test_feature_collector_rejects_nonfinite_checkpoint_samples(self) -> None:
+        collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+
+        with self.assertRaisesRegex(ValueError, "NaN or Inf"):
+            collector.load_state_dict(
+                {
+                    "sample_budget": 8,
+                    "samples": {"layer": [torch.tensor([[float("nan")]])]},
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,24 +43,24 @@ class SdLoraStrategy(NoOpStrategy):
         self.block_manager.snapshot_history(context.model)
         for handle in handles:
             spans = self.block_manager.spans[handle.name]
-            controller = self.controllers.get(handle.name)
-            if controller is None:
+            current_controller = self.controllers.get(handle.name)
+            if current_controller is None:
                 restored = self._restored_gates.get(handle.name, {})
                 historical_gates = list(restored.get("historical_gates", []))
                 restored_current = restored.get("current_gate")
                 if restored_current is not None and context.task_index > 0:
                     historical_gates.append(restored_current)
-                controller = BlockMixtureController(
+                current_controller = BlockMixtureController(
                     handle,
                     spans,
                     historical_gates=historical_gates,
                     current_gate=handle.a.new_tensor(self.gate_initial),
                 )
-                handle.layer.add_module("sd_lora_mixture", controller)
-                controller.install()
-                self.controllers[handle.name] = controller
+                handle.layer.add_module("sd_lora_mixture", current_controller)
+                current_controller.install()
+                self.controllers[handle.name] = current_controller
             else:
-                controller.start_current(spans, self.gate_initial)
+                current_controller.start_current(spans, self.gate_initial)
         self._restored_gates.clear()
 
     def after_task(self, context: Any) -> None:

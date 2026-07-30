@@ -19,6 +19,8 @@ from sfor_cl.methods.replay import ReplayStrategy
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
+from sfor_cl.subspaces.features import HistoricalFeatureCollector
+from sfor_cl.training import runner as training_runner
 from sfor_cl.training.checkpoint import (
     build_stage_checkpoint,
     load_latest_stage,
@@ -146,6 +148,23 @@ def test_stage_checkpoint_retains_closed_task_runtime_for_audit() -> None:
 
     assert checkpoint["optimizer"] == optimizer_state
     assert checkpoint["scheduler"] == scheduler_state
+
+
+def test_runner_restores_historical_feature_collector_from_runtime_state() -> None:
+    source = HistoricalFeatureCollector(sample_budget_per_layer=8)
+    source.set_attention_mask(torch.ones(1, 1, dtype=torch.long))
+    source.capture("block.q_proj", torch.tensor([[[1.0, 2.0]]]))
+    runtime_state = {"feature_collector": source.state_dict()}
+
+    assert hasattr(training_runner, "restore_feature_collector")
+    restored = training_runner.restore_feature_collector("sfor", runtime_state)
+
+    assert restored is not None
+    torch.testing.assert_close(
+        torch.cat(restored.samples["block.q_proj"]),
+        torch.tensor([[1.0, 2.0]]),
+    )
+    assert "feature_collector" not in runtime_state
 
 
 def _context(model: nn.Module, task_index: int = 0) -> SimpleNamespace:

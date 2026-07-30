@@ -35,10 +35,40 @@ QUANTIZED_MODEL_ALIASES = frozenset(
     }
 )
 
+_CLASSIFICATION_LABEL_COUNTS = {
+    "ag_news": 4,
+    "amazon_polarity": 2,
+    "yelp_polarity": 2,
+    "dbpedia_14": 14,
+    "yahoo_answers_topics": 10,
+    "mnli": 3,
+    "qqp": 2,
+    "rte": 2,
+    "sst2": 2,
+    "wic": 2,
+    "cb": 3,
+    "copa": 2,
+    "multirc": 2,
+    "boolq": 2,
+    "imdb": 2,
+}
+
+
+def _classification_task(
+    name: str, train_samples: int = 2_000, test_samples: int = 500
+) -> TaskConfig:
+    return TaskConfig(
+        name,
+        "class_accuracy",
+        train_samples,
+        test_samples,
+        tuple(str(index) for index in range(_CLASSIFICATION_LABEL_COUNTS[name])),
+    )
+
 
 def _classification_tasks() -> tuple[TaskConfig, ...]:
     return tuple(
-        TaskConfig(name, "class_accuracy", 2_000, 500)
+        _classification_task(name)
         for name in (
             "ag_news",
             "amazon_polarity",
@@ -52,7 +82,7 @@ def _classification_tasks() -> tuple[TaskConfig, ...]:
 def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
     """Four-task order shared by recent orthogonal-LoRA comparisons."""
     return tuple(
-        TaskConfig(name, "class_accuracy", 2_000, 500)
+        _classification_task(name)
         for name in (
             "dbpedia_14",
             "amazon_polarity",
@@ -69,7 +99,7 @@ def _benchmark(name: str) -> BenchmarkConfig:
         return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
     if name == "classification_15":
         extra = tuple(
-            TaskConfig(task, "class_accuracy", 2_000, 500)
+            _classification_task(task)
             for task in (
                 "mnli",
                 "qqp",
@@ -92,7 +122,7 @@ def _benchmark(name: str) -> BenchmarkConfig:
                 TaskConfig("scienceqa", "option_accuracy", 2_000, 250),
                 TaskConfig("dialogsum", "rouge_l", 2_000, 250),
                 TaskConfig("codealpaca", "rouge_l", 2_000, 250),
-                TaskConfig("ag_news", "class_accuracy", 2_000, 250),
+                _classification_task("ag_news", test_samples=250),
             ),
             42,
         )
