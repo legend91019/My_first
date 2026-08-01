@@ -93,6 +93,8 @@ def test_faithful_cell_audit_recomputes_metrics_and_resources(tmp_path: Path) ->
     assert result["illegal_labels"] == 0
     assert result["resources"]["optimizer_steps"] == 4
     assert result["resources"]["training_examples"] == 16
+    assert result["resources"]["peak_allocated_bytes"] == 10
+    assert result["resources"]["peak_reserved_bytes"] == 12
 
 
 def test_faithful_cell_audit_rejects_illegal_labels(tmp_path: Path) -> None:

@@ -154,12 +154,12 @@ def audit_faithful_cell(run_root: Path) -> dict[str, Any]:
             "executed_steps",
             "training_examples",
             "auxiliary_forwards",
-            "peak_allocated_bytes",
-            "peak_reserved_bytes",
         ):
             resources[key if key != "executed_steps" else "optimizer_steps"] += int(
                 audit[key]
             )
+        for key in ("peak_allocated_bytes", "peak_reserved_bytes"):
+            resources[key] = max(resources[key], int(audit[key]))
         resources["wall_time_seconds"] += float(audit["wall_time_seconds"])
         for value in audit.get("loss_components", {}).values():
             if not math.isfinite(float(value)):
