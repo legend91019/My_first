@@ -12,10 +12,15 @@ from typing import Any
 import numpy as np
 
 from sfor_cl.config.schema import RootConfig, TaskConfig
-from sfor_cl.data.formatters import FormattedExample, format_task
+from sfor_cl.data.formatters import (
+    FormattedExample,
+    format_task,
+    tokenize_official_prompt,
+)
 from sfor_cl.data.official import (
     OFFICIAL_BENCHMARK,
     OFFICIAL_DATA_ROOT,
+    OFFICIAL_TASK_SPECS,
     load_official_rows,
     verify_official_asset,
 )
@@ -316,13 +321,20 @@ class _TokenizedRows:
 
     def __getitem__(self, index: int) -> dict[str, list[int]]:
         example = format_task(self.task, dict(self.rows[index]))
-        prompt = self.tokenizer(example.prompt, add_special_tokens=True)["input_ids"]
         target = self.tokenizer(
             example.target + self.tokenizer.eos_token, add_special_tokens=False
         )["input_ids"]
         target = target[: self.max_length]
         prompt_budget = self.max_length - len(target)
-        prompt = prompt[-prompt_budget:] if prompt_budget else []
+        if self.task in OFFICIAL_TASK_SPECS:
+            prompt = tokenize_official_prompt(
+                example.prompt, self.tokenizer, max_tokens=prompt_budget
+            )
+        else:
+            prompt = self.tokenizer(
+                example.prompt, add_special_tokens=True
+            )["input_ids"]
+            prompt = prompt[-prompt_budget:] if prompt_budget else []
         input_ids = prompt + target
         labels = [-100] * len(prompt) + target
         return {

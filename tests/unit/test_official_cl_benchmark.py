@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from sfor_cl.config.presets import compose_paper_config
-from sfor_cl.data.formatters import format_task
+from sfor_cl.data.formatters import format_task, tokenize_official_prompt
 from sfor_cl.data.official import OFFICIAL_TASK_SPECS, load_official_rows
 
 
@@ -47,6 +47,30 @@ def test_official_prompt_contains_named_fields_and_options() -> None:
         "Answer:"
     )
 
+
+def test_official_prompt_truncation_preserves_header_and_answer_fields() -> None:
+    class CharacterTokenizer:
+        @staticmethod
+        def __call__(text: str, *, add_special_tokens: bool) -> dict[str, list[int]]:
+            prefix = [1] if add_special_tokens else []
+            return {"input_ids": prefix + [ord(character) for character in text]}
+
+    example = format_task(
+        "amazon",
+        {"label": "positive", "sentence": "x" * 1000},
+    )
+    tokens = tokenize_official_prompt(
+        example.prompt,
+        CharacterTokenizer(),
+        max_tokens=320,
+    )
+    decoded = "".join(chr(token) for token in tokens if token != 1)
+
+    assert len(tokens) == 320
+    assert decoded.startswith("Task: SC\nDataset: amazon\nInstruction:")
+    assert "Option: very negative, negative, neutral, positive, very positive" in decoded
+    assert "\nText: " in decoded
+    assert decoded.endswith("\nAnswer:")
 
 def test_official_loader_limits_rows_and_rejects_unknown_labels(tmp_path: Path) -> None:
     task_root = tmp_path / "amazon"

@@ -70,6 +70,33 @@ def official_classification(task: str, row: dict[str, Any]) -> FormattedExample:
     return FormattedExample(prompt, str(row["label"]))
 
 
+def tokenize_official_prompt(
+    prompt: str, tokenizer: Any, *, max_tokens: int
+) -> list[int]:
+    """Truncate only the Text value while retaining every protocol field."""
+
+    if max_tokens <= 0:
+        raise ValueError("official prompt token budget must be positive")
+    try:
+        header, remainder = prompt.split("Text: ", 1)
+        text, answer = remainder.rsplit("\nAnswer:", 1)
+    except ValueError as exc:
+        raise ValueError("official prompt structure is invalid") from exc
+    if answer:
+        raise ValueError("official prompt must end at the Answer field")
+    header_ids = tokenizer(
+        header + "Text: ", add_special_tokens=True
+    )["input_ids"]
+    answer_ids = tokenizer("\nAnswer:", add_special_tokens=False)["input_ids"]
+    fixed = len(header_ids) + len(answer_ids)
+    if fixed > max_tokens:
+        raise ValueError(
+            "official prompt fields exceed the configured max input length"
+        )
+    text_ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+    return header_ids + text_ids[: max_tokens - fixed] + answer_ids
+
+
 FORMATTERS: dict[str, Callable[[dict[str, Any]], FormattedExample]] = {
     "classification": classification,
     "instruction": instruction,
