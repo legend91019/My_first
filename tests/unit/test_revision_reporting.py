@@ -9,6 +9,30 @@ from sfor_cl.reporting.revision import (
 
 
 class RevisionReportingTest(unittest.TestCase):
+    def test_main_table_covers_all_sixteen_audited_methods(self) -> None:
+        self.assertEqual(len(MAIN_TABLE_METHODS), 16)
+        self.assertEqual(
+            MAIN_TABLE_METHODS,
+            (
+                "seq_lora",
+                "inc_lora",
+                "replay_5pct",
+                "lwf",
+                "ewc",
+                "projected_lora",
+                "olora",
+                "n_lora",
+                "sd_lora",
+                "inflora",
+                "cl_lora",
+                "gorp",
+                "sfor",
+                "mature_sfor",
+                "olora_bsr",
+                "sd_lora_bsr",
+            ),
+        )
+
     def test_main_table_rows_use_approved_order_labels_and_resource_costs(self) -> None:
         rows = []
         for index, method in enumerate(reversed(MAIN_TABLE_METHODS)):
@@ -77,11 +101,14 @@ class RevisionReportingTest(unittest.TestCase):
         self.assertEqual(
             tuple(row["method"] for row in rendered), MAIN_TABLE_METHODS
         )
+        projected = next(
+            row for row in rendered if row["method"] == "projected_lora"
+        )
         self.assertEqual(
-            rendered[4]["method_label"],
+            projected["method_label"],
             "Projected LoRA (historical Base-SVD)",
         )
-        self.assertNotIn("Adaptive SVD", rendered[4]["method_label"])
+        self.assertNotIn("Adaptive SVD", projected["method_label"])
         adapted = {row["method"]: row["adaptation"] for row in rendered}
         self.assertEqual(adapted["sd_lora"], "causal_lm_adaptation")
         self.assertEqual(adapted["inflora"], "causal_lm_adaptation")
@@ -95,9 +122,6 @@ class RevisionReportingTest(unittest.TestCase):
         self.assertEqual(gorp["gorp_full_rank_parameters"], 1_000)
         self.assertEqual(gorp["gorp_svd_seconds"], 2.5)
         self.assertEqual(gorp["gpu_name"], "NVIDIA A100-SXM4-80GB")
-        projected = next(
-            row for row in rendered if row["method"] == "projected_lora"
-        )
         self.assertEqual(projected["svd_seconds"], 1.5)
         self.assertEqual(projected["svd_peak_matrix_elements"], 2_048)
         replay = next(row for row in rendered if row["method"] == "replay_5pct")

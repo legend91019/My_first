@@ -11,6 +11,7 @@ from sfor_cl.reporting.load import _config_axes, load_runs
 
 MAIN_TABLE_METHODS = (
     "seq_lora",
+    "inc_lora",
     "replay_5pct",
     "lwf",
     "ewc",
@@ -22,6 +23,7 @@ MAIN_TABLE_METHODS = (
     "cl_lora",
     "gorp",
     "sfor",
+    "mature_sfor",
     "olora_bsr",
     "sd_lora_bsr",
 )
