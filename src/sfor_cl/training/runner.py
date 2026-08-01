@@ -13,9 +13,19 @@ import numpy as np
 
 from sfor_cl.config.schema import RootConfig, TaskConfig
 from sfor_cl.data.formatters import FormattedExample, format_task
+from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK,
+    OFFICIAL_DATA_ROOT,
+    load_official_rows,
+    verify_official_asset,
+)
 from sfor_cl.evaluation.evaluator import write_predictions, write_score_matrix
 from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
-from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
+from sfor_cl.evaluation.parsers import (
+    parse_choice,
+    parse_class_label,
+    parse_numeric_answer,
+)
 from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.lwf import masked_token_kl, teacher_forward
 from sfor_cl.methods.provenance import MAIN_PROVENANCE
@@ -224,6 +234,29 @@ def collect_masked_task_features(
 
 
 def preflight_assets(config: RootConfig) -> None:
+    official_verified = False
+    if config.benchmark.name == OFFICIAL_BENCHMARK:
+        manifest = verify_official_asset(OFFICIAL_DATA_ROOT)
+        manifest_tasks = manifest["tasks"]
+        for task in config.benchmark.tasks:
+            record = manifest_tasks.get(task.name)
+            if record is None:
+                raise FileNotFoundError(
+                    f"official asset does not contain configured task {task.name}"
+                )
+            if task.train_samples != record["train"]["limit"]:
+                raise RuntimeError(
+                    f"official train cap mismatch for {task.name}: "
+                    f"config={task.train_samples}, "
+                    f"manifest={record['train']['limit']}"
+                )
+            if task.test_samples != record["test"]["limit"]:
+                raise RuntimeError(
+                    f"official test cap mismatch for {task.name}: "
+                    f"config={task.test_samples}, "
+                    f"manifest={record['test']['limit']}"
+                )
+        official_verified = True
     model_lock = Path("model/lock.json")
     if not model_lock.is_file():
         raise FileNotFoundError(
@@ -234,6 +267,8 @@ def preflight_assets(config: RootConfig) -> None:
         raise FileNotFoundError(
             f"missing verified model; run python model/download.py {config.model.alias}"
         )
+    if official_verified:
+        return
     data_lock = Path("data/lock.json")
     locked_data = (
         json.loads(data_lock.read_text(encoding="utf-8")).get("assets", {})
@@ -321,12 +356,20 @@ def _load_splits(
     config: RootConfig, tokenizer: Any
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     try:
-        from datasets import load_from_disk
         from torch.utils.data import DataLoader
     except ImportError as exc:
         raise RuntimeError(
             "Install the project ML dependencies before training"
         ) from exc
+    load_from_disk = None
+    if config.benchmark.name != OFFICIAL_BENCHMARK:
+        try:
+            from datasets import load_from_disk as _load_from_disk
+        except ImportError as exc:
+            raise RuntimeError(
+                "Install the project ML dependencies before training"
+            ) from exc
+        load_from_disk = _load_from_disk
     train_loaders: dict[str, Any] = {}
     test_rows: dict[str, Any] = {}
     validation_tasks: list[tuple[str, tuple[int, ...]]] = []
@@ -336,13 +379,26 @@ def _load_splits(
             Path("data/content_lock.json").read_text(encoding="utf-8")
         )["assets"]
     for task_index, task in enumerate(config.benchmark.tasks):
-        root = Path("data/prepared") / task.name
-        train = load_from_disk(root / "train")
-        test = (
-            None
-            if config.experiment.variant == "validation_only"
-            else load_from_disk(root / "test")
-        )
+        if config.benchmark.name == OFFICIAL_BENCHMARK:
+            train = load_official_rows(
+                OFFICIAL_DATA_ROOT, task.name, "train", task.train_samples
+            )
+            test = (
+                None
+                if config.experiment.variant == "validation_only"
+                else load_official_rows(
+                    OFFICIAL_DATA_ROOT, task.name, "test", task.test_samples
+                )
+            )
+        else:
+            assert load_from_disk is not None
+            root = Path("data/prepared") / task.name
+            train = load_from_disk(root / "train")
+            test = (
+                None
+                if config.experiment.variant == "validation_only"
+                else load_from_disk(root / "test")
+            )
         if content_assets:
             if test is None:
                 raise RuntimeError("content-locked experiment has no test split")
@@ -360,15 +416,23 @@ def _load_splits(
             selected = validation_indices(len(train), task_index=task_index)
             validation_tasks.append((task.name, selected))
             selected_set = set(selected)
-            test_rows[task.name] = train.select(selected)
-            train = train.select(
-                [index for index in range(len(train)) if index not in selected_set]
-            )
+            if config.benchmark.name == OFFICIAL_BENCHMARK:
+                test_rows[task.name] = [train[index] for index in selected]
+                train = [
+                    row for index, row in enumerate(train) if index not in selected_set
+                ]
+            else:
+                test_rows[task.name] = train.select(selected)
+                train = train.select(
+                    [index for index in range(len(train)) if index not in selected_set]
+                )
         else:
             if test is None:
                 raise RuntimeError("test split is unavailable outside validation")
             test_rows[task.name] = test
-        dataset = _TokenizedRows(train, task.name, tokenizer)
+        dataset = _TokenizedRows(
+            train, task.name, tokenizer, max_length=config.trainer.max_input_length
+        )
         generator = __import__("torch").Generator().manual_seed(config.seed)
         train_loaders[task.name] = DataLoader(
             dataset,
@@ -458,15 +522,24 @@ def _evaluate_task(
             generated = output[:, encoded["input_ids"].shape[1] :]
             decoded = tokenizer.batch_decode(generated, skip_special_tokens=True)
             for (index, example), raw_prediction in zip(examples, decoded, strict=True):
-                prediction = raw_prediction.strip()
-                predictions.append(prediction)
+                raw_prediction = raw_prediction.strip()
+                predictions.append(raw_prediction)
                 references.append(example.target)
+                parsed_prediction = (
+                    parse_class_label(raw_prediction, task.labels)
+                    if task.labels
+                    else raw_prediction
+                )
                 records.append(
                     {
                         "index": index,
                         "task": task.name,
-                        "prediction": prediction,
+                        "prediction": parsed_prediction,
+                        "raw_prediction": raw_prediction,
                         "reference": example.target,
+                        "illegal_label": bool(
+                            task.labels and parsed_prediction is None
+                        ),
                     }
                 )
     model.train()
@@ -505,6 +578,26 @@ def run_experiment(config: RootConfig) -> int:
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
     )
     store.initialize()
+    tasks = tuple(task.name for task in config.benchmark.tasks)
+    store.update_manifest(
+        {
+            "benchmark": config.benchmark.name,
+            "protocol_contract": {
+                "protocol_hash": config.experiment.protocol_hash,
+                "asset_manifest_hash": config.experiment.asset_manifest_hash,
+                "tasks": list(tasks),
+                "train_caps": {
+                    task.name: task.train_samples for task in config.benchmark.tasks
+                },
+                "test_caps": {
+                    task.name: task.test_samples for task in config.benchmark.tasks
+                },
+                "labels": {
+                    task.name: list(task.labels) for task in config.benchmark.tasks
+                },
+            },
+        }
+    )
     if validation is not None:
         store.update_manifest({"validation": validation})
     if config.experiment.variant == "main_outcomes":
@@ -538,7 +631,6 @@ def run_experiment(config: RootConfig) -> int:
         store.update_manifest({"provenance": asdict(provenance)})
     protocol_audit = ProtocolAudit(config.method.name)
     evaluation_costs: list[dict[str, Any]] = []
-    tasks = tuple(task.name for task in config.benchmark.tasks)
     score_matrix = np.full((len(tasks), len(tasks)), np.nan, dtype=np.float64)
     task_specs = {task.name: task for task in config.benchmark.tasks}
     probes = ProbeRecorder()
@@ -804,6 +896,19 @@ def run_experiment(config: RootConfig) -> int:
             score_matrix[context.task_index, task_index] = score
             for record in records:
                 record["parse_failures_in_task"] = failures
+            store.update_manifest(
+                {
+                    "label_audit": {
+                        f"stage_{context.task_index + 1:02d}": {
+                            name: {
+                                "failures": failures,
+                                "rows": len(records),
+                                "illegal_label_rate": failures / len(records),
+                            }
+                        }
+                    }
+                }
+            )
             write_predictions(
                 store.root
                 / "predictions"

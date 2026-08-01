@@ -90,6 +90,7 @@ class TrainerConfig:
     weight_decay: float = 0.0
     precision: str = "bf16"
     scheduler: str = "linear"
+    max_input_length: int = 1024
 
     @property
     def effective_batch_size(self) -> int:
@@ -129,6 +130,8 @@ class ExperimentConfig:
     selection_candidate_id: str = ""
     selection_config_hash: str = ""
     validation_split_hash: str = ""
+    protocol_hash: str = ""
+    asset_manifest_hash: str = ""
 
 
 @dataclass(frozen=True, slots=True)

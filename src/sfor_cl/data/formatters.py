@@ -2,6 +2,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from sfor_cl.data.official import OFFICIAL_TASK_SPECS, official_task_spec
+
 
 @dataclass(frozen=True, slots=True)
 class FormattedExample:
@@ -45,6 +47,29 @@ def instruction(row: dict[str, Any]) -> FormattedExample:
     return FormattedExample(prompt, target)
 
 
+def official_classification(task: str, row: dict[str, Any]) -> FormattedExample:
+    """Format one immutable CL_Benchmark row with its full label vocabulary."""
+
+    spec = official_task_spec(task)
+    if row.get("label") not in spec.labels:
+        raise ValueError(f"unknown label {row.get('label')!r} for {task}")
+    sentence = _field(row, "sentence")
+    instruction_text = (
+        "What is the sentiment of the following paragraph? Choose one from the option."
+        if spec.category == "SC"
+        else "What is the topic of the following paragraph? Choose one from the option."
+    )
+    prompt = (
+        f"Task: {spec.category}\n"
+        f"Dataset: {task}\n"
+        f"Instruction: {instruction_text}\n"
+        f"Option: {', '.join(spec.labels)}\n"
+        f"Text: {sentence}\n"
+        "Answer:"
+    )
+    return FormattedExample(prompt, str(row["label"]))
+
+
 FORMATTERS: dict[str, Callable[[dict[str, Any]], FormattedExample]] = {
     "classification": classification,
     "instruction": instruction,
@@ -52,6 +77,8 @@ FORMATTERS: dict[str, Callable[[dict[str, Any]], FormattedExample]] = {
 
 
 def format_task(task: str, row: dict[str, Any]) -> FormattedExample:
+    if task in OFFICIAL_TASK_SPECS:
+        return official_classification(task, row)
     if task == "scienceqa":
         choices = row.get("choices") or row.get("choice")
         if not isinstance(choices, (list, tuple)) or not choices:

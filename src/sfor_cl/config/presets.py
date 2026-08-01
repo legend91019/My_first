@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict, replace
+from pathlib import Path
 from typing import Any
 
 from sfor_cl.config.schema import (
@@ -10,6 +11,7 @@ from sfor_cl.config.schema import (
     TaskConfig,
 )
 from sfor_cl.config.validate import ConfigError, validate_config
+from sfor_cl.data.official import OFFICIAL_BENCHMARK, OFFICIAL_TASK_SPECS
 
 MODEL_ALIASES = frozenset(
     {
@@ -92,11 +94,34 @@ def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
     )
 
 
+def _official_cl_tasks() -> tuple[TaskConfig, ...]:
+    """Official O-LoRA asset caps, in Order-1 canonical order."""
+
+    limits = {
+        "dbpedia": 10_000,
+        "amazon": 5_000,
+        "yahoo": 10_000,
+        "agnews": 4_000,
+    }
+    return tuple(
+        TaskConfig(
+            name,
+            "class_accuracy",
+            limits[name],
+            200,
+            OFFICIAL_TASK_SPECS[name].labels,
+        )
+        for name in ("dbpedia", "amazon", "yahoo", "agnews")
+    )
+
+
 def _benchmark(name: str) -> BenchmarkConfig:
     if name == "classification_5":
         return BenchmarkConfig(name, _classification_tasks(), 42)
     if name == "standard_cl_4":
         return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
+    if name == OFFICIAL_BENCHMARK:
+        return BenchmarkConfig(name, _official_cl_tasks(), 42)
     if name == "classification_15":
         extra = tuple(
             _classification_task(task)
@@ -207,6 +232,12 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             "order_3": (4, 3, 2, 1, 0),
         },
         "standard_cl_4": {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK: {
             "canonical": (0, 1, 2, 3),
             "order_1": (0, 1, 2, 3),
             "order_2": (0, 1, 3, 2),
@@ -335,8 +366,66 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         config = replace(
             config, method=replace(config.method, max_rank=config.method.rank + 5)
         )
+    if config.benchmark.name == OFFICIAL_BENCHMARK:
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                rank=8,
+                alpha=32,
+                dropout=0.1,
+                target_modules=("q_proj", "v_proj"),
+            ),
+            trainer=replace(
+                config.trainer,
+                epochs=1,
+                micro_batch_size=1,
+                gradient_accumulation_steps=8,
+                learning_rate=1e-4,
+                weight_decay=0.0,
+                scheduler="constant",
+                max_input_length=512,
+            ),
+            evaluation=replace(
+                config.evaluation,
+                max_new_tokens=50,
+                batch_size=4,
+            ),
+        )
+        if config.experiment.name == "smoke":
+            config = replace(
+                config,
+                experiment=replace(
+                    config.experiment,
+                    name="faithful_standard_cl_v1",
+                    output_root="runs/faithful_standard_cl_v1",
+                ),
+            )
+        config = _attach_official_asset_hash(config)
     validate_config(config)
     return config
+
+
+def _attach_official_asset_hash(config: RootConfig) -> RootConfig:
+    """Include the immutable asset manifest hash in stable run identity."""
+
+    path = Path("data/official_cl_benchmark_v1/manifest.json")
+    protocol_hash = "official_cl_benchmark_v1"
+    if not path.is_file():
+        return replace(
+            config,
+            experiment=replace(config.experiment, protocol_hash=protocol_hash),
+        )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    asset_hash = str(payload.get("asset_hash", ""))
+    return replace(
+        config,
+        experiment=replace(
+            config.experiment,
+            protocol_hash=protocol_hash,
+            asset_manifest_hash=asset_hash,
+        ),
+    )
 
 
 def config_json(config: RootConfig) -> str:

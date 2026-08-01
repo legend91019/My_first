@@ -17,6 +17,23 @@ class ClassLabelParserTest(unittest.TestCase):
 
         self.assertIsNone(parse_class_label("either 1 or 10", labels))
 
+    def test_nested_semantic_label_prefers_the_complete_option(self) -> None:
+        labels = (
+            "very negative",
+            "negative",
+            "neutral",
+            "positive",
+            "very positive",
+        )
+
+        self.assertEqual(parse_class_label("very negative", labels), "very negative")
+        self.assertEqual(
+            parse_class_label("Answer: very positive.", labels), "very positive"
+        )
+        self.assertIsNone(
+            parse_class_label("very negative or positive", labels)
+        )
+
     def test_classification_parsing_uses_schema_labels(
         self,
     ) -> None:

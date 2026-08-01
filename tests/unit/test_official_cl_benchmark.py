@@ -1,0 +1,78 @@
+import json
+from pathlib import Path
+
+from sfor_cl.config.presets import compose_paper_config
+from sfor_cl.data.formatters import format_task
+from sfor_cl.data.official import OFFICIAL_TASK_SPECS, load_official_rows
+
+
+def test_official_orders_use_semantic_task_names_and_labels() -> None:
+    config = compose_paper_config(
+        ["benchmark=official_cl_benchmark_v1", "benchmark.order=order_2"]
+    )
+
+    assert tuple(task.name for task in config.benchmark.tasks) == (
+        "dbpedia",
+        "amazon",
+        "agnews",
+        "yahoo",
+    )
+    assert config.benchmark.tasks[1].labels == (
+        "very negative",
+        "negative",
+        "neutral",
+        "positive",
+        "very positive",
+    )
+    assert config.benchmark.tasks[0].test_samples == 200
+
+
+def test_official_prompt_contains_named_fields_and_options() -> None:
+    example = format_task(
+        "amazon",
+        {
+            "label": "positive",
+            "sentence": "Title: Good\nText: Works well.",
+        },
+    )
+
+    assert example.target == "positive"
+    assert example.prompt == (
+        "Task: SC\n"
+        "Dataset: amazon\n"
+        "Instruction: What is the sentiment of the following paragraph? "
+        "Choose one from the option.\n"
+        "Option: very negative, negative, neutral, positive, very positive\n"
+        "Text: Title: Good\nText: Works well.\n"
+        "Answer:"
+    )
+
+
+def test_official_loader_limits_rows_and_rejects_unknown_labels(tmp_path: Path) -> None:
+    task_root = tmp_path / "amazon"
+    task_root.mkdir()
+    (task_root / "labels.json").write_text(
+        json.dumps(list(OFFICIAL_TASK_SPECS["amazon"].labels)), encoding="utf-8"
+    )
+    (task_root / "train.json").write_text(
+        json.dumps(
+            [
+                {"label": "negative", "sentence": "a"},
+                {"label": "positive", "sentence": "b"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert len(load_official_rows(tmp_path, "amazon", "train", limit=1)) == 1
+
+    (task_root / "train.json").write_text(
+        json.dumps([{"label": "unknown", "sentence": "a"}]),
+        encoding="utf-8",
+    )
+    try:
+        load_official_rows(tmp_path, "amazon", "train")
+    except ValueError as exc:
+        assert "unknown label" in str(exc)
+    else:
+        raise AssertionError("unknown official label was accepted")

@@ -110,6 +110,8 @@ def validate_config(config: RootConfig) -> None:
         errors.append("paper effective batch size must equal 8")
     if config.trainer.scheduler not in {"linear", "constant"}:
         errors.append("scheduler must be linear or constant")
+    if config.trainer.max_input_length <= 0:
+        errors.append("max_input_length must be positive")
     if config.trainer.precision not in {"bf16", "fp32"}:
         errors.append("training precision must be bf16 or fp32")
     if config.benchmark.order not in {"canonical", "order_1", "order_2", "order_3"}:
@@ -121,6 +123,29 @@ def validate_config(config: RootConfig) -> None:
             errors.append(f"unregistered metric {task.metric!r} for {task.name}")
         if task.train_samples <= 0 or task.test_samples <= 0:
             errors.append(f"sample counts must be positive for {task.name}")
+    if config.benchmark.name == "official_cl_benchmark_v1":
+        if config.method.rank != 8:
+            errors.append("official CL protocol requires rank=8")
+        if tuple(config.method.target_modules) != ("q_proj", "v_proj"):
+            errors.append("official CL protocol requires q_proj/v_proj targets")
+        if config.method.alpha != 32 or config.method.dropout != 0.1:
+            errors.append("official CL protocol requires alpha=32 and dropout=0.1")
+        trainer = config.trainer
+        if (
+            trainer.epochs != 1
+            or trainer.micro_batch_size != 1
+            or trainer.gradient_accumulation_steps != 8
+            or trainer.learning_rate != 1e-4
+            or trainer.weight_decay != 0.0
+            or trainer.scheduler != "constant"
+            or trainer.max_input_length != 512
+        ):
+            errors.append(
+                "official CL protocol requires 1 epoch, micro_batch=1, "
+                "accumulation=8, lr=1e-4, wd=0, constant scheduler, max_input=512"
+            )
+        if config.evaluation.max_new_tokens != 50:
+            errors.append("official CL protocol requires max_new_tokens=50")
     if config.seed not in {42, 2026, 38} and config.experiment.paper_run:
         errors.append("paper seed must be one of 42, 2026, 38")
     if errors:
