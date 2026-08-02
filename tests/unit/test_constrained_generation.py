@@ -84,17 +84,26 @@ class _Model:
                 (input_ids, torch.full((input_ids.shape[0], 1), 77)), dim=1
             )
         self.used_constraint = True
-        rows = []
-        for batch_id, prompt in enumerate(input_ids):
-            current = prompt.clone()
-            for _ in range(4):
-                allowed = callback(batch_id, current)
-                token = min(allowed)
-                current = torch.cat((current, torch.tensor([token])))
-                if token == _Tokenizer.eos_token_id:
-                    break
-            rows.append(current)
-        return torch.stack(rows)
+        current = input_ids.clone()
+        finished = [False] * input_ids.shape[0]
+        for _ in range(4):
+            next_tokens = []
+            for batch_id, row in enumerate(current):
+                allowed = callback(batch_id, row)
+                if finished[batch_id]:
+                    token = _Tokenizer.eos_token_id
+                elif batch_id == 0:
+                    token = min(allowed)
+                else:
+                    token = max(allowed)
+                next_tokens.append(token)
+                finished[batch_id] = token == _Tokenizer.eos_token_id
+            current = torch.cat(
+                (current, torch.tensor(next_tokens, dtype=torch.long)[:, None]), dim=1
+            )
+            if all(finished):
+                break
+        return current
 
 
 def test_manifest_option_constrained_generation_never_emits_free_text() -> None:
@@ -103,7 +112,7 @@ def test_manifest_option_constrained_generation_never_emits_free_text() -> None:
         name="dbpedia",
         metric="class_accuracy",
         train_samples=1,
-        test_samples=1,
+        test_samples=2,
         labels=("Company", "Educational Institution"),
     )
 
@@ -111,15 +120,23 @@ def test_manifest_option_constrained_generation_never_emits_free_text() -> None:
         model,
         _Tokenizer(),
         task,
-        [{"sentence": "Example", "label": "Company"}],
+        [
+            {"sentence": "Short label", "label": "Company"},
+            {
+                "sentence": "Long label",
+                "label": "Educational Institution",
+            },
+        ],
         max_new_tokens=50,
-        batch_size=1,
+        batch_size=2,
         decoding="manifest_option_constrained_greedy",
     )
 
     assert model.used_constraint
     assert score == 1.0
     assert failures == 0
-    assert records[0]["prediction"] == "Company"
-    assert records[0]["raw_prediction"] == "Company"
-    assert records[0]["illegal_label"] is False
+    assert [record["prediction"] for record in records] == [
+        "Company",
+        "Educational Institution",
+    ]
+    assert all(record["illegal_label"] is False for record in records)

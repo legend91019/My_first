@@ -525,9 +525,19 @@ def _label_token_paths(
 def _prefix_constraint(
     paths: tuple[tuple[int, ...], ...], prompt_width: int
 ) -> Any:
+    eos_token_id = paths[0][-1]
+
     def allowed_tokens(batch_id: int, input_ids: Any) -> list[int]:
         del batch_id
         generated = tuple(int(token) for token in input_ids[prompt_width:].tolist())
+        completed = any(
+            generated[: len(path)] == path
+            and all(token == eos_token_id for token in generated[len(path) :])
+            for path in paths
+            if len(generated) >= len(path)
+        )
+        if completed:
+            return [eos_token_id]
         allowed = {
             path[len(generated)]
             for path in paths
