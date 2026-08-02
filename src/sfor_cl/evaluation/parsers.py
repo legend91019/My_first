@@ -66,3 +66,11 @@ def parse_class_label(text: str, labels: tuple[str, ...]) -> str | None:
                 candidates.add(label)
                 break
     return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def parse_exact_class_label(text: str, labels: tuple[str, ...]) -> str | None:
+    """Apply normalized whole-string matching for official O-LoRA outputs."""
+
+    normalized = normalize_text(text)
+    matches = [label for label in labels if normalize_text(label) == normalized]
+    return matches[0] if len(matches) == 1 else None

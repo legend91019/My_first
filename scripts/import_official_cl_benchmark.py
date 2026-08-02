@@ -9,13 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from sfor_cl.data.official import (
-    OFFICIAL_BENCHMARK,
+    OFFICIAL_ASSET_BENCHMARK,
     OFFICIAL_SOURCE_COMMIT,
     OFFICIAL_SPLITS,
     OFFICIAL_TASK_SPECS,
     official_manifest_hash,
 )
-
 
 LIMITS = {
     "dbpedia": (10_000, 200),
@@ -93,7 +92,7 @@ def build_asset(source: Path, destination: Path) -> dict[str, Any]:
         records[task] = task_record
     manifest: dict[str, Any] = {
         "schema_version": 1,
-        "benchmark": OFFICIAL_BENCHMARK,
+        "benchmark": OFFICIAL_ASSET_BENCHMARK,
         "source_repository": "O-LoRA",
         "source_commit": source_commit,
         "tasks": records,
@@ -120,7 +119,14 @@ def main() -> int:
     )
     args = parser.parse_args()
     manifest = build_asset(args.source, args.destination)
-    print(json.dumps({"asset_hash": manifest["asset_hash"], "destination": str(args.destination)}))
+    print(
+        json.dumps(
+            {
+                "asset_hash": manifest["asset_hash"],
+                "destination": str(args.destination),
+            }
+        )
+    )
     return 0
 
 

@@ -3,7 +3,14 @@ from pathlib import Path
 
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.data.formatters import format_task, tokenize_official_prompt
-from sfor_cl.data.official import OFFICIAL_TASK_SPECS, load_official_rows
+from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK_V2,
+    OFFICIAL_BENCHMARK_V3,
+    OFFICIAL_PROMPT_OLORA_LITERAL,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
+    OFFICIAL_TASK_SPECS,
+    load_official_rows,
+)
 
 
 def test_official_orders_use_semantic_task_names_and_labels() -> None:
@@ -44,6 +51,32 @@ def test_v1_history_keeps_its_original_order_and_free_generation() -> None:
     )
     assert config.evaluation.decoding == "free_greedy"
     assert config.experiment.name == "faithful_standard_cl_v1"
+
+
+def test_v2_history_remains_a_constrained_200_row_diagnostic() -> None:
+    config = compose_paper_config(
+        [f"benchmark={OFFICIAL_BENCHMARK_V2}", "benchmark.order=order_1"]
+    )
+
+    assert all(task.test_samples == 200 for task in config.benchmark.tasks)
+    assert config.benchmark.prompt_template == OFFICIAL_PROMPT_QWEN_ENHANCED
+    assert config.evaluation.decoding == "manifest_option_constrained_greedy"
+    assert config.experiment.name == "faithful_standard_cl_v2"
+    assert config.experiment.output_root == "runs/faithful_standard_cl_v2"
+
+
+def test_v3_uses_literal_prompt_free_generation_and_full_test_sets() -> None:
+    config = compose_paper_config(
+        [f"benchmark={OFFICIAL_BENCHMARK_V3}", "benchmark.order=order_1"]
+    )
+
+    assert all(task.test_samples == 7_600 for task in config.benchmark.tasks)
+    assert all(task.metric == "official_exact_match" for task in config.benchmark.tasks)
+    assert config.benchmark.prompt_template == OFFICIAL_PROMPT_OLORA_LITERAL
+    assert config.evaluation.decoding == "free_greedy"
+    assert config.experiment.name == "faithful_standard_cl_v3"
+    assert config.experiment.output_root == "runs/faithful_standard_cl_v3"
+    assert config.experiment.protocol_hash == OFFICIAL_BENCHMARK_V3
 
 
 def test_official_prompt_contains_named_fields_and_options() -> None:

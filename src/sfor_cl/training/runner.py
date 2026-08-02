@@ -18,17 +18,20 @@ from sfor_cl.data.formatters import (
     tokenize_official_prompt,
 )
 from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK_V3,
     OFFICIAL_BENCHMARKS,
     OFFICIAL_DATA_ROOT,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
     OFFICIAL_TASK_SPECS,
     load_official_rows,
     verify_official_asset,
 )
 from sfor_cl.evaluation.evaluator import write_predictions, write_score_matrix
-from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
+from sfor_cl.evaluation.metrics import class_accuracy, official_exact_match, rouge_l_f1
 from sfor_cl.evaluation.parsers import (
     parse_choice,
     parse_class_label,
+    parse_exact_class_label,
     parse_numeric_answer,
 )
 from sfor_cl.methods.ewc import EwcState
@@ -255,11 +258,16 @@ def preflight_assets(config: RootConfig) -> None:
                     f"config={task.train_samples}, "
                     f"manifest={record['train']['limit']}"
                 )
-            if task.test_samples != record["test"]["limit"]:
+            expected_test_samples = (
+                record["test"]["source_row_count"]
+                if config.benchmark.name == OFFICIAL_BENCHMARK_V3
+                else record["test"]["limit"]
+            )
+            if task.test_samples != expected_test_samples:
                 raise RuntimeError(
                     f"official test cap mismatch for {task.name}: "
                     f"config={task.test_samples}, "
-                    f"manifest={record['test']['limit']}"
+                    f"manifest={expected_test_samples}"
                 )
         official_verified = True
     model_lock = Path("model/lock.json")
@@ -309,18 +317,28 @@ def preflight_assets(config: RootConfig) -> None:
 
 class _TokenizedRows:
     def __init__(
-        self, rows: Any, task: str, tokenizer: Any, max_length: int = 1024
+        self,
+        rows: Any,
+        task: str,
+        tokenizer: Any,
+        max_length: int = 1024,
+        prompt_template: str | None = None,
     ) -> None:
         self.rows = rows
         self.task = task
         self.tokenizer = tokenizer
         self.max_length = max_length
+        self.prompt_template = prompt_template
 
     def __len__(self) -> int:
         return len(self.rows)
 
     def __getitem__(self, index: int) -> dict[str, list[int]]:
-        example = format_task(self.task, dict(self.rows[index]))
+        example = format_task(
+            self.task,
+            dict(self.rows[index]),
+            prompt_template=self.prompt_template,
+        )
         target = self.tokenizer(
             example.target + self.tokenizer.eos_token, add_special_tokens=False
         )["input_ids"]
@@ -328,7 +346,12 @@ class _TokenizedRows:
         prompt_budget = self.max_length - len(target)
         if self.task in OFFICIAL_TASK_SPECS:
             prompt = tokenize_official_prompt(
-                example.prompt, self.tokenizer, max_tokens=prompt_budget
+                example.prompt,
+                self.tokenizer,
+                max_tokens=prompt_budget,
+                prompt_template=(
+                    self.prompt_template or OFFICIAL_PROMPT_QWEN_ENHANCED
+                ),
             )
         else:
             prompt = self.tokenizer(
@@ -443,7 +466,11 @@ def _load_splits(
                 raise RuntimeError("test split is unavailable outside validation")
             test_rows[task.name] = test
         dataset = _TokenizedRows(
-            train, task.name, tokenizer, max_length=config.trainer.max_input_length
+            train,
+            task.name,
+            tokenizer,
+            max_length=config.trainer.max_input_length,
+            prompt_template=config.benchmark.prompt_template,
         )
         generator = __import__("torch").Generator().manual_seed(config.seed)
         train_loaders[task.name] = DataLoader(
@@ -496,6 +523,8 @@ def _score_predictions(
         ) / len(references), 0
     if not task.labels:
         raise ValueError(f"classification task {task.name} has no schema labels")
+    if task.metric == "official_exact_match":
+        return official_exact_match(predictions, references, task.labels)
     return class_accuracy(predictions, references, task.labels)
 
 
@@ -576,6 +605,7 @@ def _evaluate_task(
     max_new_tokens: int,
     batch_size: int,
     decoding: str = "free_greedy",
+    prompt_template: str | None = None,
 ) -> tuple[float, list[dict[str, Any]], int]:
     import torch
 
@@ -588,7 +618,15 @@ def _evaluate_task(
         indexed_rows = enumerate(rows)
         for batch in batched_rows(indexed_rows, batch_size):
             examples: list[tuple[int, FormattedExample]] = [
-                (index, format_task(task.name, dict(row))) for index, row in batch
+                (
+                    index,
+                    format_task(
+                        task.name,
+                        dict(row),
+                        prompt_template=prompt_template,
+                    ),
+                )
+                for index, row in batch
             ]
             encoded = tokenizer(
                 [example.prompt for _, example in examples],
@@ -622,8 +660,13 @@ def _evaluate_task(
                 raw_prediction = raw_prediction.strip()
                 predictions.append(raw_prediction)
                 references.append(example.target)
+                parser = (
+                    parse_exact_class_label
+                    if task.metric == "official_exact_match"
+                    else parse_class_label
+                )
                 parsed_prediction = (
-                    parse_class_label(raw_prediction, task.labels)
+                    parser(raw_prediction, task.labels)
                     if task.labels
                     else raw_prediction
                 )
@@ -693,6 +736,10 @@ def run_experiment(config: RootConfig) -> int:
                     task.name: list(task.labels) for task in config.benchmark.tasks
                 },
                 "evaluation_decoding": config.evaluation.decoding,
+                "prompt_template": config.benchmark.prompt_template,
+                "metrics": {
+                    task.name: task.metric for task in config.benchmark.tasks
+                },
             },
         }
     )
@@ -998,6 +1045,7 @@ def run_experiment(config: RootConfig) -> int:
                 config.evaluation.max_new_tokens,
                 config.evaluation.batch_size,
                 config.evaluation.decoding,
+                config.benchmark.prompt_template,
             )
             score_matrix[context.task_index, task_index] = score
             for record in records:
@@ -1028,7 +1076,14 @@ def run_experiment(config: RootConfig) -> int:
                 or config.probe.projection_energy
             ):
                 anchor_rows = list(test_rows[name])[: config.probe.logit_anchor_samples]
-                examples = [format_task(name, dict(row)) for row in anchor_rows]
+                examples = [
+                    format_task(
+                        name,
+                        dict(row),
+                        prompt_template=config.benchmark.prompt_template,
+                    )
+                    for row in anchor_rows
+                ]
                 encoded = tokenizer(
                     [example.prompt for example in examples],
                     return_tensors="pt",

@@ -1,7 +1,7 @@
 import re
 from collections.abc import Sequence
 
-from sfor_cl.evaluation.parsers import parse_class_label
+from sfor_cl.evaluation.parsers import parse_class_label, parse_exact_class_label
 
 
 def class_accuracy(
@@ -15,6 +15,20 @@ def class_accuracy(
         parsed = parse_class_label(prediction, labels)
         failures += parsed is None
         correct += parsed is not None and parsed.lower() == reference.lower()
+    return correct / len(references), failures
+
+
+def official_exact_match(
+    predictions: Sequence[str], references: Sequence[str], labels: tuple[str, ...]
+) -> tuple[float, int]:
+    if len(predictions) != len(references) or not predictions:
+        raise ValueError("predictions and references must have equal non-zero length")
+    parsed = [parse_exact_class_label(prediction, labels) for prediction in predictions]
+    failures = sum(prediction is None for prediction in parsed)
+    correct = sum(
+        prediction is not None and prediction.casefold() == reference.casefold()
+        for prediction, reference in zip(parsed, references, strict=True)
+    )
     return correct / len(references), failures
 
 

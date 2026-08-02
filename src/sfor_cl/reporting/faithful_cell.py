@@ -87,15 +87,24 @@ def audit_faithful_cell(run_root: Path) -> dict[str, Any]:
         raise ValueError("cell is not complete")
     config = _read_json(run_root / "resolved_config.yaml")
     benchmark = config.get("benchmark", {})
-    if benchmark.get("name") != "official_cl_benchmark_v2":
+    benchmark_name = benchmark.get("name")
+    if benchmark_name not in {
+        "official_cl_benchmark_v2",
+        "official_cl_benchmark_v3",
+    }:
         raise ValueError("cell is not in the official benchmark namespace")
     contract = manifest.get("protocol_contract", {})
     experiment = config.get("experiment", {})
     for key in ("protocol_hash", "asset_manifest_hash"):
         if contract.get(key) != experiment.get(key):
             raise ValueError(f"protocol contract mismatch for {key}")
-    if contract.get("evaluation_decoding") != "manifest_option_constrained_greedy":
-        raise ValueError("cell does not use manifest-option constrained decoding")
+    expected_decoding = (
+        "manifest_option_constrained_greedy"
+        if benchmark_name == "official_cl_benchmark_v2"
+        else "free_greedy"
+    )
+    if contract.get("evaluation_decoding") != expected_decoding:
+        raise ValueError(f"cell does not use required decoding={expected_decoding}")
     tasks = benchmark.get("tasks", [])
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("cell has no configured tasks")
@@ -132,7 +141,7 @@ def audit_faithful_cell(run_root: Path) -> dict[str, Any]:
                 if row_illegal != bool(row.get("illegal_label")):
                     raise ValueError(f"prediction illegal flag mismatch: {path}")
                 prediction_rows += 1
-    if illegal:
+    if illegal and benchmark_name == "official_cl_benchmark_v2":
         raise ValueError(f"illegal label count is {illegal}")
 
     protocol = manifest.get("protocol", {})

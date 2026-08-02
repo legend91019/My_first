@@ -20,8 +20,10 @@ def main() -> int:
             task: {
                 "labels": record["labels"],
                 "train_rows": record["train"]["row_count"],
-                "test_rows": record["test"]["row_count"],
-                "dev_rows": record["dev"]["row_count"],
+                "source_test_rows": record["test"]["source_row_count"],
+                "diagnostic_test_cap": record["test"]["row_count"],
+                "source_dev_rows": record["dev"]["source_row_count"],
+                "diagnostic_dev_cap": record["dev"]["row_count"],
                 "train_sha256": record["train"]["sha256"],
                 "test_sha256": record["test"]["sha256"],
             }

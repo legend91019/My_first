@@ -13,8 +13,12 @@ from sfor_cl.config.validate import ConfigError, validate_config
 from sfor_cl.data.official import (
     OFFICIAL_BENCHMARK,
     OFFICIAL_BENCHMARK_V1,
+    OFFICIAL_BENCHMARK_V2,
+    OFFICIAL_BENCHMARK_V3,
     OFFICIAL_BENCHMARKS,
     OFFICIAL_DATA_ROOT,
+    OFFICIAL_PROMPT_OLORA_LITERAL,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
     OFFICIAL_TASK_SPECS,
 )
 
@@ -99,7 +103,9 @@ def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
     )
 
 
-def _official_cl_tasks() -> tuple[TaskConfig, ...]:
+def _official_cl_tasks(
+    *, test_samples: int = 200, metric: str = "class_accuracy"
+) -> tuple[TaskConfig, ...]:
     """Official O-LoRA asset caps, in Order-1 canonical order."""
 
     limits = {
@@ -111,9 +117,9 @@ def _official_cl_tasks() -> tuple[TaskConfig, ...]:
     return tuple(
         TaskConfig(
             name,
-            "class_accuracy",
+            metric,
             limits[name],
-            200,
+            test_samples,
             OFFICIAL_TASK_SPECS[name].labels,
         )
         for name in ("dbpedia", "amazon", "yahoo", "agnews")
@@ -126,7 +132,20 @@ def _benchmark(name: str) -> BenchmarkConfig:
     if name == "standard_cl_4":
         return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
     if name in OFFICIAL_BENCHMARKS:
-        return BenchmarkConfig(name, _official_cl_tasks(), 42)
+        faithful = name == OFFICIAL_BENCHMARK_V3
+        return BenchmarkConfig(
+            name,
+            _official_cl_tasks(
+                test_samples=7_600 if faithful else 200,
+                metric="official_exact_match" if faithful else "class_accuracy",
+            ),
+            42,
+            prompt_template=(
+                OFFICIAL_PROMPT_OLORA_LITERAL
+                if faithful
+                else OFFICIAL_PROMPT_QWEN_ENHANCED
+            ),
+        )
     if name == "classification_15":
         extra = tuple(
             _classification_task(task)
@@ -249,6 +268,12 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             "order_3": (2, 1, 3, 0),
         },
         OFFICIAL_BENCHMARK_V1: {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK_V2: {
             "canonical": (0, 1, 2, 3),
             "order_1": (0, 1, 2, 3),
             "order_2": (0, 1, 3, 2),
@@ -378,7 +403,7 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             config, method=replace(config.method, max_rank=config.method.rank + 5)
         )
     if config.benchmark.name in OFFICIAL_BENCHMARKS:
-        constrained = config.benchmark.name == OFFICIAL_BENCHMARK
+        constrained = config.benchmark.name == OFFICIAL_BENCHMARK_V2
         config = replace(
             config,
             method=replace(
@@ -414,16 +439,16 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
                 config,
                 experiment=replace(
                     config.experiment,
-                    name=(
-                        "faithful_standard_cl_v2"
-                        if constrained
-                        else "faithful_standard_cl_v1"
-                    ),
-                    output_root=(
-                        "runs/faithful_standard_cl_v2"
-                        if constrained
-                        else "runs/faithful_standard_cl_v1"
-                    ),
+                    name={
+                        OFFICIAL_BENCHMARK_V1: "faithful_standard_cl_v1",
+                        OFFICIAL_BENCHMARK_V2: "faithful_standard_cl_v2",
+                        OFFICIAL_BENCHMARK_V3: "faithful_standard_cl_v3",
+                    }[config.benchmark.name],
+                    output_root={
+                        OFFICIAL_BENCHMARK_V1: "runs/faithful_standard_cl_v1",
+                        OFFICIAL_BENCHMARK_V2: "runs/faithful_standard_cl_v2",
+                        OFFICIAL_BENCHMARK_V3: "runs/faithful_standard_cl_v3",
+                    }[config.benchmark.name],
                 ),
             )
         config = _attach_official_asset_hash(config)

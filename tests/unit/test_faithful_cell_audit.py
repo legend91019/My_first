@@ -12,7 +12,12 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _cell(tmp_path: Path, *, illegal: bool = False) -> Path:
+def _cell(
+    tmp_path: Path,
+    *,
+    illegal: bool = False,
+    benchmark: str = "official_cl_benchmark_v2",
+) -> Path:
     tasks = [
         {"name": "first", "test_samples": 1, "labels": ["yes", "no"]},
         {"name": "second", "test_samples": 1, "labels": ["up", "down"]},
@@ -21,11 +26,11 @@ def _cell(tmp_path: Path, *, illegal: bool = False) -> Path:
         tmp_path / "resolved_config.yaml",
         {
             "benchmark": {
-                "name": "official_cl_benchmark_v2",
+                "name": benchmark,
                 "tasks": tasks,
             },
             "experiment": {
-                "protocol_hash": "official_cl_benchmark_v2",
+                "protocol_hash": benchmark,
                 "asset_manifest_hash": "asset",
             },
         },
@@ -51,9 +56,13 @@ def _cell(tmp_path: Path, *, illegal: bool = False) -> Path:
         {
             "status": "complete",
             "protocol_contract": {
-                "protocol_hash": "official_cl_benchmark_v2",
+                "protocol_hash": benchmark,
                 "asset_manifest_hash": "asset",
-                "evaluation_decoding": "manifest_option_constrained_greedy",
+                "evaluation_decoding": (
+                    "manifest_option_constrained_greedy"
+                    if benchmark == "official_cl_benchmark_v2"
+                    else "free_greedy"
+                ),
             },
             "protocol": {"method": "seq_lora", "tasks": protocol_tasks},
         },
@@ -101,3 +110,18 @@ def test_faithful_cell_audit_recomputes_metrics_and_resources(tmp_path: Path) ->
 def test_faithful_cell_audit_rejects_illegal_labels(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="illegal label"):
         audit_faithful_cell(_cell(tmp_path, illegal=True))
+
+
+def test_v3_faithful_cell_audit_reports_illegal_labels_without_hiding_them(
+    tmp_path: Path,
+) -> None:
+    result = audit_faithful_cell(
+        _cell(
+            tmp_path,
+            illegal=True,
+            benchmark="official_cl_benchmark_v3",
+        )
+    )
+
+    assert result["illegal_labels"] == 1
+    assert result["prediction_rows"] == 3

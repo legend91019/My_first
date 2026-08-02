@@ -2,7 +2,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sfor_cl.data.official import OFFICIAL_TASK_SPECS, official_task_spec
+from sfor_cl.data.official import (
+    OFFICIAL_PROMPT_OLORA_LITERAL,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
+    OFFICIAL_TASK_SPECS,
+    official_task_spec,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +52,12 @@ def instruction(row: dict[str, Any]) -> FormattedExample:
     return FormattedExample(prompt, target)
 
 
-def official_classification(task: str, row: dict[str, Any]) -> FormattedExample:
+def official_classification(
+    task: str,
+    row: dict[str, Any],
+    *,
+    prompt_template: str = OFFICIAL_PROMPT_QWEN_ENHANCED,
+) -> FormattedExample:
     """Format one immutable CL_Benchmark row with its full label vocabulary."""
 
     spec = official_task_spec(task)
@@ -59,34 +69,57 @@ def official_classification(task: str, row: dict[str, Any]) -> FormattedExample:
         if spec.category == "SC"
         else "What is the topic of the following paragraph? Choose one from the option."
     )
-    prompt = (
-        f"Task: {spec.category}\n"
-        f"Dataset: {task}\n"
-        f"Instruction: {instruction_text}\n"
-        f"Option: {', '.join(spec.labels)}\n"
-        f"Text: {sentence}\n"
-        "Answer:"
-    )
+    if prompt_template == OFFICIAL_PROMPT_QWEN_ENHANCED:
+        prompt = (
+            f"Task: {spec.category}\n"
+            f"Dataset: {task}\n"
+            f"Instruction: {instruction_text}\n"
+            f"Option: {', '.join(spec.labels)}\n"
+            f"Text: {sentence}\n"
+            "Answer:"
+        )
+    elif prompt_template == OFFICIAL_PROMPT_OLORA_LITERAL:
+        prompt = (
+            f"Task:{spec.category}\n"
+            f"Dataset:{task}\n"
+            f"{instruction_text}\n"
+            f"Option: {', '.join(spec.labels)} \n"
+            f"{sentence}\n"
+            "Answer:"
+        )
+    else:
+        raise ValueError(f"unsupported official prompt template: {prompt_template}")
     return FormattedExample(prompt, str(row["label"]))
 
 
 def tokenize_official_prompt(
-    prompt: str, tokenizer: Any, *, max_tokens: int
+    prompt: str,
+    tokenizer: Any,
+    *,
+    max_tokens: int,
+    prompt_template: str = OFFICIAL_PROMPT_QWEN_ENHANCED,
 ) -> list[int]:
     """Truncate only the Text value while retaining every protocol field."""
 
     if max_tokens <= 0:
         raise ValueError("official prompt token budget must be positive")
     try:
-        header, remainder = prompt.split("Text: ", 1)
+        if prompt_template == OFFICIAL_PROMPT_QWEN_ENHANCED:
+            header, remainder = prompt.split("Text: ", 1)
+            header += "Text: "
+        elif prompt_template == OFFICIAL_PROMPT_OLORA_LITERAL:
+            header, remainder = prompt.split(" \n", 1)
+            header += " \n"
+        else:
+            raise ValueError(
+                f"unsupported official prompt template: {prompt_template}"
+            )
         text, answer = remainder.rsplit("\nAnswer:", 1)
     except ValueError as exc:
         raise ValueError("official prompt structure is invalid") from exc
     if answer:
         raise ValueError("official prompt must end at the Answer field")
-    header_ids = tokenizer(
-        header + "Text: ", add_special_tokens=True
-    )["input_ids"]
+    header_ids = tokenizer(header, add_special_tokens=True)["input_ids"]
     answer_ids = tokenizer("\nAnswer:", add_special_tokens=False)["input_ids"]
     fixed = len(header_ids) + len(answer_ids)
     if fixed > max_tokens:
@@ -103,9 +136,15 @@ FORMATTERS: dict[str, Callable[[dict[str, Any]], FormattedExample]] = {
 }
 
 
-def format_task(task: str, row: dict[str, Any]) -> FormattedExample:
+def format_task(
+    task: str, row: dict[str, Any], *, prompt_template: str | None = None
+) -> FormattedExample:
     if task in OFFICIAL_TASK_SPECS:
-        return official_classification(task, row)
+        return official_classification(
+            task,
+            row,
+            prompt_template=prompt_template or OFFICIAL_PROMPT_QWEN_ENHANCED,
+        )
     if task == "scienceqa":
         choices = row.get("choices") or row.get("choice")
         if not isinstance(choices, (list, tuple)) or not choices:

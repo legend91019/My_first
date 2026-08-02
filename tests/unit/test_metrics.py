@@ -1,7 +1,11 @@
 import unittest
 
-from sfor_cl.evaluation.metrics import class_accuracy, rouge_l_f1
-from sfor_cl.evaluation.parsers import parse_choice, parse_numeric_answer
+from sfor_cl.evaluation.metrics import class_accuracy, official_exact_match, rouge_l_f1
+from sfor_cl.evaluation.parsers import (
+    parse_choice,
+    parse_exact_class_label,
+    parse_numeric_answer,
+)
 
 
 class MetricTest(unittest.TestCase):
@@ -24,6 +28,20 @@ class MetricTest(unittest.TestCase):
         )
 
         self.assertAlmostEqual(score, 2 / 3)
+        self.assertEqual(failures, 1)
+
+    def test_official_exact_match_rejects_explanatory_or_unknown_output(self) -> None:
+        labels = ("Company", "Educational Institution")
+
+        self.assertEqual(parse_exact_class_label("company!", labels), "Company")
+        self.assertIsNone(parse_exact_class_label("The answer is Company", labels))
+        score, failures = official_exact_match(
+            predictions=("company!", "The answer is Educational Institution"),
+            references=("Company", "Educational Institution"),
+            labels=labels,
+        )
+
+        self.assertEqual(score, 0.5)
         self.assertEqual(failures, 1)
 
     def test_rouge_l_uses_f1_of_longest_common_subsequence(self) -> None:

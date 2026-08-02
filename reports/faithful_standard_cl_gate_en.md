@@ -4,36 +4,69 @@ Updated: 2026-08-02
 
 ## Current Decision
 
-The new main protocol is `official_cl_benchmark_v2`, with run/log namespace
-`faithful_standard_cl_v2`. Version 2 reuses the exact read-only v1 official
-asset, hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`.
-Its only protocol change is manifest-Option prefix-constrained greedy decoding.
+The faithful main protocol is now `official_cl_benchmark_v3`, with run/log
+namespace `faithful_standard_cl_v3`. It reuses the immutable official asset,
+hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`,
+but has a new protocol identity and cannot reuse a v1/v2 completion manifest.
 
-The official O-LoRA code performs free generation, extracts strings, and uses
-exact/ROUGE-style scoring; it does not guarantee that predictions belong to
-Options. This caused the five illegal v1 LwF outputs. It was not a label-table,
-parser, or test-reference leak. The v2 trie reads only `TaskConfig.labels` and
-EOS, never the reference. All 33 label paths are unique under the actual
-Qwen3-4B tokenizer, terminate in EOS, and are at most 5 tokens long. A real
-Qwen3-4B/PEFT one-example anchor emitted the legal label `Office Holder`.
+The review's two P1 findings and prompt P2 finding are confirmed. Official
+O-LoRA uses free generation, normalized whole-string exact match, and all
+7,600 test rows per task; its 200-row limit applies to validation. Its literal
+prompt uses `Task:TC`, `Dataset:<name>`, instruction text, `Option: ... `, the
+raw sentence, and `Answer:` without synthetic `Instruction:` or outer `Text:`
+fields. Illegal free outputs count as errors and are reported separately.
 
-Verification status: `220 passed, 1336 subtests passed`; ruff passes; official
-asset verification, five-method config dry-runs, shared-protocol equality, and
-the real-model constrained-generation anchor all pass.
+Therefore v1 is an enhanced-prompt/free/200 diagnostic and v2 is an
+enhanced-prompt/constrained/200 closed-set diagnostic. The v2 decoder's
+`0/2000` illegal counts are guaranteed by its label trie and are not evidence
+that the model naturally stayed within Options. No v1 or v2 score is eligible
+for the faithful main table. Fresh v3 verification and checkpoint-diagnostic
+evidence are recorded below after execution.
 
-Fresh verification on 2026-08-02 used the remote training environment and
-reported `220 passed in 10.48s`. The official asset verifier reproduced source
-commit `07117e1fc4a5f5ad9308a815a42cee8f46502dc8` and asset hash
-`2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`.
-Ruff is not installed in the remote environment; `uvx ruff check src tests`
-passed in the local linked worktree at commit `26131e1`.
+Fresh verification on 2026-08-02 used the declared remote environment:
+`228 passed, 1336 subtests passed in 10.50s`. Local ruff and
+`git diff --check` passed. The asset verifier reproduced source commit
+`07117e1fc4a5f5ad9308a815a42cee8f46502dc8`, asset hash
+`2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`,
+and 7,600 source test rows for every task. All 15 config dry-runs (five initial
+methods times v1/v2/v3) passed; the five v3 methods shared protocol digest
+`bc543de70514`.
 
-## v2 Order-1 / Seed-42 Gate Results
+## Existing Seq-LoRA Checkpoint Diagnostic
 
-These are single-cell gate results, not three-seed order aggregates and not a
-main-table comparison. The strict auditor recomputed AA/LA/BWT/FM from each
-four-stage matrix and checked all 2,000 saved predictions against the task's
-manifest Options.
+The immutable v2 final checkpoint, SHA-256
+`4ae1c9f4fae782617fbb9ddd0ce9563cfbfa0d05fd5dc6c231523447acc5881c`,
+was restored without training and evaluated with its original enhanced prompt.
+
+| Setting | Accuracy | Illegal | Rows | Wall | Peak allocated / reserved |
+|---|---:|---:|---:|---:|---:|
+| constrained 200 | 0.797500 | 0 | 800 | 29.34s | 9,015,472,128 / 9,630,121,984 |
+| free 200 | 0.797500 | 0 | 800 | 28.59s | 9,015,472,128 / 9,630,121,984 |
+| free 7600 | 0.809671 | 4 | 30,400 | 1081.42s | 9,921,478,656 / 11,259,609,088 |
+
+| Task | constrained 200 | free 200 | free 7600 | Full-test illegal |
+|---|---:|---:|---:|---:|
+| DBpedia | 0.985000 | 0.985000 | 0.984211 | 0/7600 |
+| Amazon | 0.585000 | 0.585000 | 0.628553 | 0/7600 |
+| Yahoo | 0.705000 | 0.705000 | 0.727237 | 4/7600 |
+| AG News | 0.915000 | 0.915000 | 0.898684 | 0/7600 |
+
+All constrained/free 200 raw predictions were identical for this checkpoint,
+and the first 200 rows of each full evaluation reproduced the standalone
+free-200 predictions. This does not make constrained decoding faithful: the
+full free run exposed four out-of-vocabulary Yahoo outputs omitted by the
+small prefix (`History` three times and `Pets` once). The full-test accuracy is
+1.217 percentage points above the 200-row diagnostic; Amazon alone shifts by
+4.355 points. The diagnostic therefore confirms a material sample-size effect
+and demonstrates why legality must be observed under free generation.
+
+## v2 Order-1 / Seed-42 Closed-Set Diagnostic
+
+These are historical constrained-decoding, 200-row-per-task diagnostics. They
+are single cells, not three-seed order aggregates or faithful main-table
+results. The auditor recomputed AA/LA/BWT/FM from each four-stage matrix and
+checked all 2,000 saved predictions against the manifest Options, but legality
+was enforced by decoding.
 
 | Method | AA | LA | BWT | FM | Illegal | Train / total cell wall | Peak allocated / reserved |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -103,9 +136,10 @@ preferred ranking.
 
 | Verdict | Methods |
 |---|---|
-| pass | `seq_lora` (protocol control); `sfor` (frozen method definition, empirical gate pending) |
-| adapted | `inc_lora`, `replay_5pct`, `lwf`, `ewc`, `projected_lora`, `olora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
-| blocked / fail | none at documentation audit; empirical release remains gated per method |
+| pass | None at the faithful v3 empirical gate yet |
+| adapted | `replay_5pct`, `lwf`, `ewc`, `olora`, `inc_lora`, `projected_lora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `sfor`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
+| blocked | `seq_lora` protocol control pending v3 retraining; every adapted method pending its v3 single-cell gate |
+| fail | None established by the documentation audit |
 
 `inflora` and `cl_lora` are explicitly LLM adaptations of vision methods.
 `projected_lora` is the projection-only ablation; Projected LoRA plus BSR is
@@ -116,10 +150,10 @@ An official numerical O-LoRA reference anchor is not available in the declared
 environment: the remote model root contains only Qwen3-4B (7.6 GiB), while the
 official repository targets T5/LLaMA. Porting that script to Qwen would itself
 be an adaptation, not an official-code/official-model anchor. The v2 O-LoRA
-cell therefore tests implementation behavior and trend only; it cannot upgrade
-the `adapted` verdict to an exact numerical reproduction.
+cell therefore tests only block growth, freezing, finite state, formulas, and
+cost accounting. Its score and ranking are not faithful empirical evidence.
 
-## v1 Diagnostic Results (Excluded From The v2 Main Table)
+## v1 Free-200 Diagnostic Results (Excluded From The Faithful Main Table)
 
 | Method | AA | LA | BWT | FM | Illegal labels | Training wall | Peak allocated / reserved |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -158,8 +192,13 @@ weighted-KL/CE ratio.
 - v1 Seq: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-7b581871aa`
 - v1 Replay: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-4c053f9d32`
 - v1 LwF: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-b1dfcf53de`
-- New run root: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2`
-- New log root: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2`
+- v2 diagnostic run root: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2`
+- v2 diagnostic log root: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2`
+- v3 run root: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3`
+- v3 log root: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3`
+- checkpoint diagnostic root: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics`
+- completed checkpoint diagnostic: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics/faithful_standard_cl_v2-s42-add2b19141-4ae1c9f4fae7`
+- checkpoint diagnostic log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_v2_checkpoint_3way_20260802T230834+0800.log`
 - v2 Seq run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -171,11 +210,8 @@ weighted-KL/CE ratio.
 - v2 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-All five closure cells passed strict v2 cell audit and GPU 3 is idle. The next
-recommended gate is one `projected_lora` Qwen3-4B/Order-1/seed-42 cell, then
-one `sfor` cell only if the first passes. Based on the observed 47-61 minute
-total walls plus feature-SVD/BSR overhead, budget roughly 60-90 minutes per
-cell. GPU 0 is currently occupied by another user's PID `4070156`, so the
-initial pair must remain sequential on GPU 3. Groups B/C and the 288-cell main
-grid remain unauthorized pending user confirmation and Group-A single-cell
-audits.
+The next operation is evaluation-only: restore the existing v2 Seq-LoRA final
+checkpoint and compare `200 constrained`, `200 free`, and `7600 free` with the
+same enhanced prompt. If those outputs audit cleanly, retrain literal-prompt
+v3 Seq-LoRA on Qwen3-4B/Order-1/seed-42, followed by v3 O-LoRA only after Seq
+passes. Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid remain paused.

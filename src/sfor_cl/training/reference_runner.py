@@ -69,6 +69,8 @@ def _evaluate_reference(
         test_rows[task.name],
         config.evaluation.max_new_tokens,
         config.evaluation.batch_size,
+        config.evaluation.decoding,
+        config.benchmark.prompt_template,
     )
     for record in records:
         record["parse_failures_in_task"] = failures

@@ -4,32 +4,62 @@
 
 ## 当前结论
 
-新的主实验协议为 `official_cl_benchmark_v2`，run/log namespace 为
-`faithful_standard_cl_v2`。v2 复用完全相同的 v1 只读官方数据资产，资产
-hash 为 `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`；
-协议变化仅限于评估时按 manifest Options 做 greedy 前缀约束。
+faithful 主协议现为 `official_cl_benchmark_v3`，run/log namespace 为
+`faithful_standard_cl_v3`。它复用不可变的官方数据资产，资产 hash 为
+`2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`，
+但协议身份全新，不能复用 v1/v2 的 complete manifest。
 
-官方 O-LoRA 代码使用自由生成，然后提取字符串并做 exact/ROUGE 评分，不能
-保证输出属于 Options。v1 LwF 的 5 个非法输出由此产生，不是标签表、parser
-或 test-reference 泄漏。v2 约束树只读取 `TaskConfig.labels` 和 EOS，不读取
-reference。实际 Qwen3-4B tokenizer 的 33 条标签路径全部唯一、以 EOS 结束，
-最长 5 tokens；真实单样本模型 anchor 输出合法标签 `Office Holder`。
+审查提出的两个 P1 和 prompt P2 均成立。官方 O-LoRA 使用自由生成、标准化后
+整串 exact match，并对每任务全部 7,600 条 test 评估；200 条限制仅用于
+validation。官方字面 prompt 为 `Task:TC`、`Dataset:<name>`、instruction 文本、
+`Option: ... `、原始 sentence 和 `Answer:`，没有额外 `Instruction:` 或外层
+`Text:` 字段。自由生成的非法输出计错，并单独报告。
 
-验证状态：`220 passed, 1336 subtests passed`；ruff 全部通过；官方数据验证、
-五方法 dry-run、共享协议一致性和真实模型单样本约束生成均通过。
+因此 v1 是 enhanced-prompt/free/200 诊断，v2 是
+enhanced-prompt/constrained/200 闭集诊断。v2 的 `0/2000` 非法标签由 label trie
+保证，不能证明模型自然输出合法 Options。v1/v2 的任何分数均不得进入 faithful
+主表。新的 v3 验证与 checkpoint 诊断结果将在实际执行后补录到本报告。
 
-2026-08-02 的新鲜验证使用远端训练环境，结果为 `220 passed in 10.48s`。
-官方资产验证器复现了来源 commit
-`07117e1fc4a5f5ad9308a815a42cee8f46502dc8` 和资产 hash
-`2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`。
-远端环境未安装 ruff；本地 linked worktree 在 commit `26131e1` 上执行
-`uvx ruff check src tests` 通过。
+2026-08-02 在声明的远端环境完成新鲜验证：
+`228 passed, 1336 subtests passed in 10.50s`；本地 ruff 与
+`git diff --check` 通过。资产验证器复现来源 commit
+`07117e1fc4a5f5ad9308a815a42cee8f46502dc8`、资产 hash
+`2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`，
+并确认每任务 7,600 条 source test。五个首批方法在 v1/v2/v3 上共 15 个配置
+dry-run 全部通过；五个 v3 方法的共享协议摘要均为 `bc543de70514`。
 
-## v2 Order-1 / seed-42 门禁结果
+## 现有 Seq-LoRA checkpoint 三路诊断
 
-以下是单 cell 门禁结果，不是每个 order 的三 seed 聚合，也不是主表比较。
-严格审计器从四阶段矩阵重新计算 AA/LA/BWT/FM，并将全部 2,000 条保存预测
-与对应任务的 manifest Options 比对。
+在不训练的条件下恢复 v2 最终 checkpoint，其 SHA-256 为
+`4ae1c9f4fae782617fbb9ddd0ce9563cfbfa0d05fd5dc6c231523447acc5881c`，
+并保持原 enhanced prompt 完成三路评估。
+
+| 设置 | Accuracy | 非法 | 行数 | Wall | 峰值 allocated / reserved |
+|---|---:|---:|---:|---:|---:|
+| constrained 200 | 0.797500 | 0 | 800 | 29.34s | 9,015,472,128 / 9,630,121,984 |
+| free 200 | 0.797500 | 0 | 800 | 28.59s | 9,015,472,128 / 9,630,121,984 |
+| free 7600 | 0.809671 | 4 | 30,400 | 1081.42s | 9,921,478,656 / 11,259,609,088 |
+
+| 任务 | constrained 200 | free 200 | free 7600 | 完整测试非法数 |
+|---|---:|---:|---:|---:|
+| DBpedia | 0.985000 | 0.985000 | 0.984211 | 0/7600 |
+| Amazon | 0.585000 | 0.585000 | 0.628553 | 0/7600 |
+| Yahoo | 0.705000 | 0.705000 | 0.727237 | 4/7600 |
+| AG News | 0.915000 | 0.915000 | 0.898684 | 0/7600 |
+
+对该 checkpoint，constrained/free 200 的 raw predictions 全部逐条相同，完整
+评估的前 200 条也逐条复现单独 free-200。它不能证明 constrained decoding
+faithful：完整自由生成发现了小样本未覆盖的 4 个 Yahoo 越界输出（`History`
+三次、`Pets` 一次）。完整测试 accuracy 比 200-row 诊断高 1.217 个百分点，
+Amazon 单任务偏移 4.355 个百分点。这同时证实测试规模效应具有实质影响，并
+说明标签合法性必须在自由生成下观测。
+
+## v2 Order-1 / seed-42 闭集诊断结果
+
+以下是历史 constrained decoding、每任务 200 条的诊断结果。它们是单 cell，
+不是每个 order 的三 seed 聚合，也不是 faithful 主表结果。审计器从四阶段
+矩阵重新计算 AA/LA/BWT/FM，并将 2,000 条保存预测与 manifest Options 比对，
+但输出合法性由解码器强制保证。
 
 | 方法 | AA | LA | BWT | FM | 非法标签 | 训练 / cell 总 wall | 峰值 allocated / reserved |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -95,9 +125,10 @@ O-LoRA 每个任务精确增加一个 rank-8 Q/V block；stored parameter 容量
 
 | Verdict | 方法 |
 |---|---|
-| pass | `seq_lora`（协议对照）；`sfor`（冻结方法定义，实证门禁待跑） |
-| adapted | `inc_lora`、`replay_5pct`、`lwf`、`ewc`、`projected_lora`、`olora`、`n_lora`、`sd_lora`、`inflora`、`cl_lora`、`gorp`、`mature_sfor`、`olora_bsr`、`sd_lora_bsr` |
-| blocked / fail | 文档审计阶段无；实证放行仍按方法逐 cell 门禁 |
+| pass | faithful v3 实证门禁目前无方法通过 |
+| adapted | `replay_5pct`、`lwf`、`ewc`、`olora`、`inc_lora`、`projected_lora`、`n_lora`、`sd_lora`、`inflora`、`cl_lora`、`gorp`、`sfor`、`mature_sfor`、`olora_bsr`、`sd_lora_bsr` |
+| blocked | `seq_lora` 协议对照等待 v3 重训；所有 adapted 方法等待各自 v3 单 cell 门禁 |
+| fail | 文档审计尚未确认任何方法为 fail |
 
 `inflora` 和 `cl_lora` 已明确标为视觉方法的 LLM adaptation。
 `projected_lora` 是仅投影消融；Projected LoRA 加 BSR 即 `sfor`，不重复计数。
@@ -106,9 +137,10 @@ O-LoRA 每个任务精确增加一个 rank-8 Q/V block；stored parameter 容量
 当前声明环境不具备官方 O-LoRA 数值 reference anchor 条件：远端模型根目录只有
 Qwen3-4B（7.6 GiB），而官方仓库针对 T5/LLaMA。把官方脚本移植到 Qwen 本身
 就是 adaptation，不能称为“官方代码/官方模型”锚点。因此 v2 O-LoRA cell 只
-验证实现行为和趋势，不能把 `adapted` verdict 升级为精确数值复现。
+验证 block 增长、冻结、有限值、公式与开销统计；其分数和排名不是 faithful
+实证证据。
 
-## v1 诊断结果（不得进入 v2 主表）
+## v1 free-200 诊断结果（不得进入 faithful 主表）
 
 | 方法 | AA | LA | BWT | FM | 非法标签 | 训练 wall time | 峰值 allocated / reserved |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -148,8 +180,13 @@ v2 已增加每阶段 raw KL、weighted KL、总 loss 和 weighted-KL/CE 比值�
 - v1 Seq：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-7b581871aa`
 - v1 Replay：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-4c053f9d32`
 - v1 LwF：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v1/faithful_standard_cl_v1-s42-b1dfcf53de`
-- 新输出根：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2`
-- 新日志根：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2`
+- v2 诊断输出根：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2`
+- v2 诊断日志根：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2`
+- v3 输出根：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3`
+- v3 日志根：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3`
+- checkpoint 诊断根：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics`
+- 已完成 checkpoint 诊断：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics/faithful_standard_cl_v2-s42-add2b19141-4ae1c9f4fae7`
+- checkpoint 诊断日志：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_v2_checkpoint_3way_20260802T230834+0800.log`
 - v2 Seq run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -161,9 +198,8 @@ v2 已增加每阶段 raw KL、weighted KL、总 loss 和 weighted-KL/CE 比值�
 - v2 EWC log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-五个闭环 cell 均已通过严格 v2 cell audit，GPU 3 已空闲。下一批建议先跑一个
-`projected_lora` Qwen3-4B/Order-1/seed-42 cell，只有它通过后再跑一个
-`sfor` cell。根据已观察到的 47-61 分钟 cell 总 wall，并计入 feature-SVD/BSR
-开销，每个预计 60-90 分钟。GPU 0 当前仍被其他用户 PID `4070156` 占用，
-因此初始两个 cell 必须在 GPU 3 串行。组 B/C 和 288-cell 主网格仍需用户确认，
-且须先通过组 A 的单 cell 审计。
+下一步只做 evaluation-only 诊断：恢复现有 v2 Seq-LoRA 最终 checkpoint，在同一
+enhanced prompt 下比较 `200 constrained`、`200 free` 和 `7600 free`。诊断产物
+通过审计后，先重训 Qwen3-4B/Order-1/seed-42 的字面 prompt v3 Seq-LoRA；仅当
+Seq 通过后再跑 v3 O-LoRA。Projected LoRA、SFOR、组 A/B/C 和 288-cell 网格
+继续暂停。

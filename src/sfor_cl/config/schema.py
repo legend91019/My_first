@@ -31,6 +31,7 @@ class BenchmarkConfig:
     )
     split_seed: int = 42
     order: str = "canonical"
+    prompt_template: str = "default"
 
 
 @dataclass(frozen=True, slots=True)

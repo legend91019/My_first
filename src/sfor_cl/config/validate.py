@@ -1,8 +1,20 @@
 from sfor_cl.config.schema import RootConfig
-from sfor_cl.data.official import OFFICIAL_BENCHMARK, OFFICIAL_BENCHMARKS
+from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK_V2,
+    OFFICIAL_BENCHMARK_V3,
+    OFFICIAL_BENCHMARKS,
+    OFFICIAL_PROMPT_OLORA_LITERAL,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
+)
 
 REGISTERED_METRICS = frozenset(
-    {"numeric_exact_match", "option_accuracy", "rouge_l", "class_accuracy"}
+    {
+        "numeric_exact_match",
+        "option_accuracy",
+        "rouge_l",
+        "class_accuracy",
+        "official_exact_match",
+    }
 )
 REGISTERED_METHODS = frozenset(
     {
@@ -154,12 +166,36 @@ def validate_config(config: RootConfig) -> None:
             errors.append("official CL protocol requires max_new_tokens=50")
         required_decoding = (
             "manifest_option_constrained_greedy"
-            if config.benchmark.name == OFFICIAL_BENCHMARK
+            if config.benchmark.name == OFFICIAL_BENCHMARK_V2
             else "free_greedy"
         )
         if config.evaluation.decoding != required_decoding:
             errors.append(
                 f"{config.benchmark.name} requires decoding={required_decoding}"
+            )
+        faithful = config.benchmark.name == OFFICIAL_BENCHMARK_V3
+        required_prompt = (
+            OFFICIAL_PROMPT_OLORA_LITERAL
+            if faithful
+            else OFFICIAL_PROMPT_QWEN_ENHANCED
+        )
+        if config.benchmark.prompt_template != required_prompt:
+            errors.append(
+                f"{config.benchmark.name} requires prompt_template={required_prompt}"
+            )
+        expected_test_samples = 7_600 if faithful else 200
+        if any(
+            task.test_samples != expected_test_samples
+            for task in config.benchmark.tasks
+        ):
+            errors.append(
+                f"{config.benchmark.name} requires "
+                f"test_samples={expected_test_samples} per task"
+            )
+        required_metric = "official_exact_match" if faithful else "class_accuracy"
+        if any(task.metric != required_metric for task in config.benchmark.tasks):
+            errors.append(
+                f"{config.benchmark.name} requires metric={required_metric}"
             )
     if config.seed not in {42, 2026, 38} and config.experiment.paper_run:
         errors.append("paper seed must be one of 42, 2026, 38")
