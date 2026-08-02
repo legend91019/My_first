@@ -1,4 +1,5 @@
 from sfor_cl.config.schema import RootConfig
+from sfor_cl.data.official import OFFICIAL_BENCHMARK, OFFICIAL_BENCHMARKS
 
 REGISTERED_METRICS = frozenset(
     {"numeric_exact_match", "option_accuracy", "rouge_l", "class_accuracy"}
@@ -98,6 +99,11 @@ def validate_config(config: RootConfig) -> None:
         errors.append("evaluation batch size must be positive")
     if config.evaluation.max_new_tokens <= 0:
         errors.append("evaluation max_new_tokens must be positive")
+    if config.evaluation.decoding not in {
+        "free_greedy",
+        "manifest_option_constrained_greedy",
+    }:
+        errors.append("unsupported evaluation decoding strategy")
     if config.probe.every_optimizer_steps <= 0:
         errors.append("probe interval must be positive")
     if config.probe.anchor_samples <= 0 or config.probe.logit_anchor_samples <= 0:
@@ -123,7 +129,7 @@ def validate_config(config: RootConfig) -> None:
             errors.append(f"unregistered metric {task.metric!r} for {task.name}")
         if task.train_samples <= 0 or task.test_samples <= 0:
             errors.append(f"sample counts must be positive for {task.name}")
-    if config.benchmark.name == "official_cl_benchmark_v1":
+    if config.benchmark.name in OFFICIAL_BENCHMARKS:
         if config.method.rank != 8:
             errors.append("official CL protocol requires rank=8")
         if tuple(config.method.target_modules) != ("q_proj", "v_proj"):
@@ -146,6 +152,15 @@ def validate_config(config: RootConfig) -> None:
             )
         if config.evaluation.max_new_tokens != 50:
             errors.append("official CL protocol requires max_new_tokens=50")
+        required_decoding = (
+            "manifest_option_constrained_greedy"
+            if config.benchmark.name == OFFICIAL_BENCHMARK
+            else "free_greedy"
+        )
+        if config.evaluation.decoding != required_decoding:
+            errors.append(
+                f"{config.benchmark.name} requires decoding={required_decoding}"
+            )
     if config.seed not in {42, 2026, 38} and config.experiment.paper_run:
         errors.append("paper seed must be one of 42, 2026, 38")
     if errors:

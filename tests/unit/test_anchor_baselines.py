@@ -139,3 +139,15 @@ def test_lwf_clones_teacher_runs_eval_no_grad_masks_and_records_diagnostics() ->
     assert diagnostics[0].weighted_kl == pytest.approx(1.0)
     assert diagnostics[0].ratio == pytest.approx(1.0 / 3.0)
     assert all(math.isfinite(value) for value in diagnostics[0].values())
+
+    from sfor_cl.training import runner
+
+    summarize = runner._lwf_loss_components
+    assert summarize(diagnostics) == pytest.approx(
+        {
+            "raw_kl": 2.0,
+            "weighted_kl": 1.0,
+            "total": 4.0,
+            "weighted_kl_to_ce": 1.0 / 3.0,
+        }
+    )

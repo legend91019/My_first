@@ -1,8 +1,18 @@
 # Official Standard CL Protocol Matrix
 
-Version: `official_cl_benchmark_v1`  
-Status: frozen before implementation changes  
+Version: `official_cl_benchmark_v2`
+
+Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
+
+Status: frozen and implementation-gated
+
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
+
+`official_cl_benchmark_v1` used free greedy generation. It remains readable for
+historical diagnosis, but is superseded because free generation cannot satisfy
+the zero-illegal-label gate. Version 2 changes only the shared evaluation
+decoding contract and run namespace; data bytes, prompts, training settings,
+labels, task orders, and metrics are unchanged.
 
 ## Frozen Protocol / 冻结协议
 
@@ -22,8 +32,24 @@ Legacy namespace: `standard_cl_4` remains historical only and is excluded from e
 | Length/generation | max input 512; max output 50; generation max 50; greedy/beam 1 | O-LoRA `scripts_llama/order_1.sh:28-36`, `src/run_uie_lora.py:175-186`; shared unchanged for Qwen. |
 | Data cap | At most 10,000 train rows/task and 200 test rows/task, preserving official file order | O-LoRA `src/run_uie_lora.py:181-186` defaults and `src/uie_dataset_lora.py:278,305` prefix slicing. Actual source counts are recorded below. This is not the old 2,000/500 HF sampling. |
 | Prompt | Literal `Task`, `Dataset`, `Instruction`, `Option`, `Text`, `Answer` fields; options are the fixed task vocabulary | Official collator adds Task/Dataset and builds `Option ... {0} Answer:` (`src/uie_collator.py:54-67`; dataset templates `src/uie_dataset_lora.py:270-315`). The explicit `Instruction:` and `Text:` field names are a Qwen adapter required by this protocol and are golden-tested. |
-| Evaluation | Parse only the fixed manifest vocabulary; ambiguous, invalid, duplicate, or absent answers score 0 | Official evaluator extracts options (`src/evaluation/evaluator.py:487-495`); the new implementation forbids deriving labels from test references. |
-| Run namespace | `runs/faithful_standard_cl_v1/` and `logs/faithful_standard_cl_v1/` | New namespace; no legacy manifest can satisfy completion checks. |
+| Evaluation | Greedy generation constrained to token paths for the fixed manifest Options, ending in EOS; no reference-derived candidates | Official O-LoRA is unconstrained: `src/uie_trainer_lora.py:350-353` calls `generate`, `src/uie_trainer_lora.py:11-30` extracts free text, and `src/run_uie_lora.py:478-500` scores/saves it. `src/evaluation/evaluator.py:487-495` extracts Options only for evaluator/audit utilities. The v2 Qwen adapter supplies `prefix_allowed_tokens_fn` using only `TaskConfig.labels`. |
+| Run namespace | `runs/faithful_standard_cl_v2/` and `logs/faithful_standard_cl_v2/` | The v2 protocol hash and resolved decoding field change stable run IDs; neither `standard_cl_4` nor v1 manifests can satisfy completion checks. |
+
+## Evaluation Compatibility Note / 评估兼容性说明
+
+The official O-LoRA repository does not guarantee a legal class label: it uses
+unconstrained generation and exact/ROUGE-style string evaluation. The v1 LwF
+cell produced 5 illegal outputs among 2,000 evaluated predictions, including
+free Hebrew text for a Yahoo example. The parser correctly rejected those
+outputs; the failure was at the generation-policy boundary.
+
+Version 2 constrains each generated token to a trie built from that task's
+manifest labels plus EOS. It never reads the row reference when constructing
+the trie. With the actual Qwen3-4B tokenizer, all 33 label paths are unique,
+end in EOS, and use at most 5 tokens, below the frozen 50-token limit. A real
+Qwen3-4B/PEFT single-example anchor returned `Office Holder` with zero parse
+failures. Because this is an evaluation protocol change, all v1 scores are
+diagnostic only and Seq/Replay/LwF restart in the v2 namespace.
 
 ## Official Asset Lock / 官方数据锁
 
@@ -56,4 +82,3 @@ The official `dev.json` and `test.json` files are byte-identical for these four 
 The frozen Qwen protocol is an adapted common evaluation contract, not a claim of exact numeric reproduction of T5-large, LLaMA-2, or LLaMA-3 tables. Official data, semantic labels, order definitions, and prompt structure are shared across all methods; method-specific losses and capacity growth remain method-specific and are documented in `reports/baseline_fidelity/`.
 
 旧 `standard_cl_4` runs 使用 HF 原始数据、`amazon_polarity` 二分类、通用 prompt 和自行抽样，今后只能标记为 `task-identity-free numeric-label stress test`，不得进入本矩阵或新主表。
-

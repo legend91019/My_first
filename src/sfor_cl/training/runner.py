@@ -18,7 +18,7 @@ from sfor_cl.data.formatters import (
     tokenize_official_prompt,
 )
 from sfor_cl.data.official import (
-    OFFICIAL_BENCHMARK,
+    OFFICIAL_BENCHMARKS,
     OFFICIAL_DATA_ROOT,
     OFFICIAL_TASK_SPECS,
     load_official_rows,
@@ -240,7 +240,7 @@ def collect_masked_task_features(
 
 def preflight_assets(config: RootConfig) -> None:
     official_verified = False
-    if config.benchmark.name == OFFICIAL_BENCHMARK:
+    if config.benchmark.name in OFFICIAL_BENCHMARKS:
         manifest = verify_official_asset(OFFICIAL_DATA_ROOT)
         manifest_tasks = manifest["tasks"]
         for task in config.benchmark.tasks:
@@ -374,7 +374,7 @@ def _load_splits(
             "Install the project ML dependencies before training"
         ) from exc
     load_from_disk = None
-    if config.benchmark.name != OFFICIAL_BENCHMARK:
+    if config.benchmark.name not in OFFICIAL_BENCHMARKS:
         try:
             from datasets import load_from_disk as _load_from_disk
         except ImportError as exc:
@@ -391,7 +391,7 @@ def _load_splits(
             Path("data/content_lock.json").read_text(encoding="utf-8")
         )["assets"]
     for task_index, task in enumerate(config.benchmark.tasks):
-        if config.benchmark.name == OFFICIAL_BENCHMARK:
+        if config.benchmark.name in OFFICIAL_BENCHMARKS:
             train = load_official_rows(
                 OFFICIAL_DATA_ROOT, task.name, "train", task.train_samples
             )
@@ -428,7 +428,7 @@ def _load_splits(
             selected = validation_indices(len(train), task_index=task_index)
             validation_tasks.append((task.name, selected))
             selected_set = set(selected)
-            if config.benchmark.name == OFFICIAL_BENCHMARK:
+            if config.benchmark.name in OFFICIAL_BENCHMARKS:
                 test_rows[task.name] = [train[index] for index in selected]
                 train = [
                     row for index, row in enumerate(train) if index not in selected_set
@@ -499,6 +499,65 @@ def _score_predictions(
     return class_accuracy(predictions, references, task.labels)
 
 
+def _label_token_paths(
+    tokenizer: Any, labels: tuple[str, ...]
+) -> tuple[tuple[int, ...], ...]:
+    eos_token = getattr(tokenizer, "eos_token", None)
+    eos_token_id = getattr(tokenizer, "eos_token_id", None)
+    if eos_token is None or eos_token_id is None:
+        raise ValueError("option-constrained generation requires an EOS token")
+    paths: list[tuple[int, ...]] = []
+    for label in labels:
+        token_ids = tuple(
+            int(token)
+            for token in tokenizer(
+                label + eos_token, add_special_tokens=False
+            )["input_ids"]
+        )
+        if not token_ids or token_ids[-1] != int(eos_token_id):
+            raise ValueError(f"label path does not terminate in EOS: {label!r}")
+        paths.append(token_ids)
+    if len(set(paths)) != len(labels):
+        raise ValueError("official labels do not have unique token paths")
+    return tuple(paths)
+
+
+def _prefix_constraint(
+    paths: tuple[tuple[int, ...], ...], prompt_width: int
+) -> Any:
+    def allowed_tokens(batch_id: int, input_ids: Any) -> list[int]:
+        del batch_id
+        generated = tuple(int(token) for token in input_ids[prompt_width:].tolist())
+        allowed = {
+            path[len(generated)]
+            for path in paths
+            if len(generated) < len(path) and path[: len(generated)] == generated
+        }
+        if not allowed:
+            raise RuntimeError(
+                "generated prefix is outside official option token paths"
+            )
+        return sorted(allowed)
+
+    return allowed_tokens
+
+
+def _lwf_loss_components(diagnostics: list[Any]) -> dict[str, float]:
+    if not diagnostics:
+        raise ValueError("LwF task has no optimizer-step diagnostics")
+    count = len(diagnostics)
+    ce = sum(float(item.ce) for item in diagnostics) / count
+    raw_kl = sum(float(item.raw_kl) for item in diagnostics) / count
+    weighted_kl = sum(float(item.weighted_kl) for item in diagnostics) / count
+    ratio = sum(float(item.ratio) for item in diagnostics) / count
+    return {
+        "raw_kl": raw_kl,
+        "weighted_kl": weighted_kl,
+        "total": ce + weighted_kl,
+        "weighted_kl_to_ce": ratio,
+    }
+
+
 def _evaluate_task(
     model: Any,
     tokenizer: Any,
@@ -506,6 +565,7 @@ def _evaluate_task(
     rows: Any,
     max_new_tokens: int,
     batch_size: int,
+    decoding: str = "free_greedy",
 ) -> tuple[float, list[dict[str, Any]], int]:
     import torch
 
@@ -525,11 +585,26 @@ def _evaluate_task(
                 return_tensors="pt",
                 padding=True,
             ).to(device)
+            generation_options: dict[str, Any] = {}
+            if decoding == "manifest_option_constrained_greedy":
+                if not task.labels:
+                    raise ValueError("option-constrained task has no manifest labels")
+                paths = _label_token_paths(tokenizer, task.labels)
+                if max(len(path) for path in paths) > max_new_tokens:
+                    raise ValueError(
+                        "max_new_tokens cannot contain every official label"
+                    )
+                generation_options["prefix_allowed_tokens_fn"] = _prefix_constraint(
+                    paths, encoded["input_ids"].shape[1]
+                )
+            elif decoding != "free_greedy":
+                raise ValueError(f"unsupported evaluation decoding: {decoding}")
             output = model.generate(
                 **encoded,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
+                **generation_options,
             )
             generated = output[:, encoded["input_ids"].shape[1] :]
             decoded = tokenizer.batch_decode(generated, skip_special_tokens=True)
@@ -607,6 +682,7 @@ def run_experiment(config: RootConfig) -> int:
                 "labels": {
                     task.name: list(task.labels) for task in config.benchmark.tasks
                 },
+                "evaluation_decoding": config.evaluation.decoding,
             },
         }
     )
@@ -760,6 +836,13 @@ def run_experiment(config: RootConfig) -> int:
     def save_stage(context: Any) -> None:
         handles = list(iter_peft_lora_handles(model))
         losses = context.method_data.get("task_losses", [])
+        loss_components = {
+            "ce": float(sum(losses) / len(losses)) if losses else 0.0
+        }
+        if config.method.name == "lwf":
+            start = int(context.method_data.get("task_lwf_diagnostics_start", 0))
+            diagnostics = context.method_data.get("lwf_diagnostics", [])[start:]
+            loss_components.update(_lwf_loss_components(diagnostics))
         gorp_svd = context.method_data.get("gorp_svd", [])
         collector = context.method_data.get("feature_collector")
         feature_svd = (
@@ -852,7 +935,7 @@ def run_experiment(config: RootConfig) -> int:
             - context.method_data.get("task_auxiliary_start", 0),
             svd_count=svd_count,
             method_resources=method_resources,
-            loss_components={"ce": float(sum(losses) / len(losses)) if losses else 0.0},
+            loss_components=loss_components,
             history_unchanged=context.method_data["history_check_passed"],
             wrp_post_violation=max(
                 (value[1] for value in violations.values()), default=0.0
@@ -904,6 +987,7 @@ def run_experiment(config: RootConfig) -> int:
                 test_rows[name],
                 config.evaluation.max_new_tokens,
                 config.evaluation.batch_size,
+                config.evaluation.decoding,
             )
             score_matrix[context.task_index, task_index] = score
             for record in records:
@@ -1008,6 +1092,7 @@ def run_experiment(config: RootConfig) -> int:
                 "task_index": context.task_index,
                 "wall_time_seconds": time.perf_counter() - evaluation_started,
                 "evaluated_tasks": context.task_index + 1,
+                "decoding": config.evaluation.decoding,
             }
         )
         store.update_manifest({"resource_costs": {"evaluation": evaluation_costs}})

@@ -87,13 +87,15 @@ def audit_faithful_cell(run_root: Path) -> dict[str, Any]:
         raise ValueError("cell is not complete")
     config = _read_json(run_root / "resolved_config.yaml")
     benchmark = config.get("benchmark", {})
-    if benchmark.get("name") != "official_cl_benchmark_v1":
+    if benchmark.get("name") != "official_cl_benchmark_v2":
         raise ValueError("cell is not in the official benchmark namespace")
     contract = manifest.get("protocol_contract", {})
     experiment = config.get("experiment", {})
     for key in ("protocol_hash", "asset_manifest_hash"):
         if contract.get(key) != experiment.get(key):
             raise ValueError(f"protocol contract mismatch for {key}")
+    if contract.get("evaluation_decoding") != "manifest_option_constrained_greedy":
+        raise ValueError("cell does not use manifest-option constrained decoding")
     tasks = benchmark.get("tasks", [])
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("cell has no configured tasks")

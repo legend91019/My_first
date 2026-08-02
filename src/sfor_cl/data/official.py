@@ -6,14 +6,16 @@ ordering can be checked before a run starts.
 """
 
 import json
-from hashlib import sha256
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-
-OFFICIAL_BENCHMARK = "official_cl_benchmark_v1"
-OFFICIAL_DATA_ROOT = Path("data") / OFFICIAL_BENCHMARK
+OFFICIAL_BENCHMARK_V1 = "official_cl_benchmark_v1"
+OFFICIAL_BENCHMARK = "official_cl_benchmark_v2"
+OFFICIAL_BENCHMARKS = frozenset({OFFICIAL_BENCHMARK_V1, OFFICIAL_BENCHMARK})
+OFFICIAL_ASSET_BENCHMARK = OFFICIAL_BENCHMARK_V1
+OFFICIAL_DATA_ROOT = Path("data") / OFFICIAL_ASSET_BENCHMARK
 OFFICIAL_SOURCE_COMMIT = "07117e1fc4a5f5ad9308a815a42cee8f46502dc8"
 OFFICIAL_SPLITS = ("train", "test", "dev")
 
@@ -139,7 +141,7 @@ def verify_official_asset(root: Path = OFFICIAL_DATA_ROOT) -> dict[str, Any]:
     if not manifest_path.is_file():
         raise FileNotFoundError(f"missing official asset manifest: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("benchmark") != OFFICIAL_BENCHMARK:
+    if manifest.get("benchmark") != OFFICIAL_ASSET_BENCHMARK:
         raise ValueError("official asset manifest benchmark name mismatch")
     if manifest.get("source_commit") != OFFICIAL_SOURCE_COMMIT:
         raise ValueError("official asset source commit mismatch")

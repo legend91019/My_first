@@ -101,6 +101,9 @@ class LwfStrategy(NoOpStrategy):
         self._pending_diagnostics: list[tuple[float, float, float]] = []
 
     def before_task(self, context: Any) -> None:
+        context.method_data["task_lwf_diagnostics_start"] = len(
+            context.method_data.get("lwf_diagnostics", ())
+        )
         if context.task_index == 0:
             self.teacher_parameters = {}
             return

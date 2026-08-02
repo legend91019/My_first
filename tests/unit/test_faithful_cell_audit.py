@@ -21,11 +21,11 @@ def _cell(tmp_path: Path, *, illegal: bool = False) -> Path:
         tmp_path / "resolved_config.yaml",
         {
             "benchmark": {
-                "name": "official_cl_benchmark_v1",
+                "name": "official_cl_benchmark_v2",
                 "tasks": tasks,
             },
             "experiment": {
-                "protocol_hash": "official_cl_benchmark_v1",
+                "protocol_hash": "official_cl_benchmark_v2",
                 "asset_manifest_hash": "asset",
             },
         },
@@ -51,8 +51,9 @@ def _cell(tmp_path: Path, *, illegal: bool = False) -> Path:
         {
             "status": "complete",
             "protocol_contract": {
-                "protocol_hash": "official_cl_benchmark_v1",
+                "protocol_hash": "official_cl_benchmark_v2",
                 "asset_manifest_hash": "asset",
+                "evaluation_decoding": "manifest_option_constrained_greedy",
             },
             "protocol": {"method": "seq_lora", "tasks": protocol_tasks},
         },

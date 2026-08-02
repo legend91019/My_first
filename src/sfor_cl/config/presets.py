@@ -1,6 +1,5 @@
 import json
 from dataclasses import asdict, replace
-from pathlib import Path
 from typing import Any
 
 from sfor_cl.config.schema import (
@@ -11,7 +10,13 @@ from sfor_cl.config.schema import (
     TaskConfig,
 )
 from sfor_cl.config.validate import ConfigError, validate_config
-from sfor_cl.data.official import OFFICIAL_BENCHMARK, OFFICIAL_TASK_SPECS
+from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK,
+    OFFICIAL_BENCHMARK_V1,
+    OFFICIAL_BENCHMARKS,
+    OFFICIAL_DATA_ROOT,
+    OFFICIAL_TASK_SPECS,
+)
 
 MODEL_ALIASES = frozenset(
     {
@@ -120,7 +125,7 @@ def _benchmark(name: str) -> BenchmarkConfig:
         return BenchmarkConfig(name, _classification_tasks(), 42)
     if name == "standard_cl_4":
         return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
-    if name == OFFICIAL_BENCHMARK:
+    if name in OFFICIAL_BENCHMARKS:
         return BenchmarkConfig(name, _official_cl_tasks(), 42)
     if name == "classification_15":
         extra = tuple(
@@ -238,6 +243,12 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             "order_3": (2, 1, 3, 0),
         },
         OFFICIAL_BENCHMARK: {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK_V1: {
             "canonical": (0, 1, 2, 3),
             "order_1": (0, 1, 2, 3),
             "order_2": (0, 1, 3, 2),
@@ -366,7 +377,8 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         config = replace(
             config, method=replace(config.method, max_rank=config.method.rank + 5)
         )
-    if config.benchmark.name == OFFICIAL_BENCHMARK:
+    if config.benchmark.name in OFFICIAL_BENCHMARKS:
+        constrained = config.benchmark.name == OFFICIAL_BENCHMARK
         config = replace(
             config,
             method=replace(
@@ -390,6 +402,11 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
                 config.evaluation,
                 max_new_tokens=50,
                 batch_size=4,
+                decoding=(
+                    "manifest_option_constrained_greedy"
+                    if constrained
+                    else "free_greedy"
+                ),
             ),
         )
         if config.experiment.name == "smoke":
@@ -397,8 +414,16 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
                 config,
                 experiment=replace(
                     config.experiment,
-                    name="faithful_standard_cl_v1",
-                    output_root="runs/faithful_standard_cl_v1",
+                    name=(
+                        "faithful_standard_cl_v2"
+                        if constrained
+                        else "faithful_standard_cl_v1"
+                    ),
+                    output_root=(
+                        "runs/faithful_standard_cl_v2"
+                        if constrained
+                        else "runs/faithful_standard_cl_v1"
+                    ),
                 ),
             )
         config = _attach_official_asset_hash(config)
@@ -409,8 +434,8 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
 def _attach_official_asset_hash(config: RootConfig) -> RootConfig:
     """Include the immutable asset manifest hash in stable run identity."""
 
-    path = Path("data/official_cl_benchmark_v1/manifest.json")
-    protocol_hash = "official_cl_benchmark_v1"
+    path = OFFICIAL_DATA_ROOT / "manifest.json"
+    protocol_hash = config.benchmark.name
     if not path.is_file():
         return replace(
             config,

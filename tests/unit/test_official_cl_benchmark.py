@@ -8,7 +8,7 @@ from sfor_cl.data.official import OFFICIAL_TASK_SPECS, load_official_rows
 
 def test_official_orders_use_semantic_task_names_and_labels() -> None:
     config = compose_paper_config(
-        ["benchmark=official_cl_benchmark_v1", "benchmark.order=order_2"]
+        ["benchmark=official_cl_benchmark_v2", "benchmark.order=order_2"]
     )
 
     assert tuple(task.name for task in config.benchmark.tasks) == (
@@ -25,6 +25,25 @@ def test_official_orders_use_semantic_task_names_and_labels() -> None:
         "very positive",
     )
     assert config.benchmark.tasks[0].test_samples == 200
+    assert config.evaluation.decoding == "manifest_option_constrained_greedy"
+    assert config.experiment.name == "faithful_standard_cl_v2"
+    assert config.experiment.output_root == "runs/faithful_standard_cl_v2"
+    assert config.experiment.protocol_hash == "official_cl_benchmark_v2"
+
+
+def test_v1_history_keeps_its_original_order_and_free_generation() -> None:
+    config = compose_paper_config(
+        ["benchmark=official_cl_benchmark_v1", "benchmark.order=order_3"]
+    )
+
+    assert tuple(task.name for task in config.benchmark.tasks) == (
+        "yahoo",
+        "amazon",
+        "agnews",
+        "dbpedia",
+    )
+    assert config.evaluation.decoding == "free_greedy"
+    assert config.experiment.name == "faithful_standard_cl_v1"
 
 
 def test_official_prompt_contains_named_fields_and_options() -> None:
@@ -68,7 +87,9 @@ def test_official_prompt_truncation_preserves_header_and_answer_fields() -> None
 
     assert len(tokens) == 320
     assert decoded.startswith("Task: SC\nDataset: amazon\nInstruction:")
-    assert "Option: very negative, negative, neutral, positive, very positive" in decoded
+    assert (
+        "Option: very negative, negative, neutral, positive, very positive" in decoded
+    )
     assert "\nText: " in decoded
     assert decoded.endswith("\nAnswer:")
 

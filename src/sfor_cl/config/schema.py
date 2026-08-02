@@ -102,6 +102,7 @@ class EvaluationConfig:
     max_new_tokens: int = 128
     batch_size: int = 8
     save_predictions: bool = True
+    decoding: str = "free_greedy"
 
 
 @dataclass(frozen=True, slots=True)
