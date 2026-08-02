@@ -1,6 +1,6 @@
 # olora fidelity audit
 
-Verdict: **adapted; reference anchor required before main-table release**.
+Verdict: **adapted; Qwen behavioral gate passed, official numerical anchor unavailable in the declared environment**.
 
 ## Evidence and formula
 
@@ -18,4 +18,4 @@ Paper/repository: O-LoRA, `cmnfriend/O-LoRA`, commit `07117e1fc4a5f5ad9308a815a4
 | Freeze audit | Historical slices are snapshotted and must be bitwise unchanged after each task. |
 | Cost accounting | Trainable/stored parameters, steps, loss, wall/GPU time, and memory are recorded. |
 
-Differences: official code targets T5/LLaMA and its LLaMA schedule changes LR after Task 1. Qwen3, explicit prompt fields, and one common LR are protocol adaptations. Only a same-model/same-data anchor can test numerical agreement; paper absolute scores are not comparable.
+Differences: official code targets T5/LLaMA and its LLaMA schedule changes LR after Task 1. Qwen3, explicit prompt fields, constrained manifest-Option decoding, and one common LR are protocol adaptations. The remote model root contains only Qwen3-4B, so an official-code/official-model numerical anchor cannot be run without adding a different model and environment. The Qwen3-4B/Order-1/seed-42 v2 cell passed formula, block-growth, freeze, finite-state, and zero-illegal-label behavioral checks; paper absolute scores remain non-comparable.

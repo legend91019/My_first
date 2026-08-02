@@ -4,7 +4,8 @@ Version: `official_cl_benchmark_v2`
 
 Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
 
-Status: frozen and implementation-gated
+Status: frozen; the Qwen3-4B/Order-1/seed-42 five-cell implementation gate
+passed. Groups A/B/C and the 288-cell grid are not released.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
 
@@ -51,6 +52,18 @@ Qwen3-4B/PEFT single-example anchor returned `Office Holder` with zero parse
 failures. Because this is an evaluation protocol change, all v1 scores are
 diagnostic only and Seq/Replay/LwF restart in the v2 namespace.
 
+## Implementation Gate Evidence / 实现门禁证据
+
+Execution code commit: `26131e1` (`fix: allow eos padding in constrained batches`),
+including `7b0b146` (`fix: constrain official CL label generation`). The strict
+post-run auditor passed Seq-LoRA, Replay-5%, LwF, EWC, and O-LoRA on
+Qwen3-4B/Order-1/seed-42 with zero illegal labels across 2,000 predictions per
+cell. Their common model/data/trainer/evaluation/seed/protocol signature is
+`b38da7e66e4c8aa776739c21fae6102f1b7e093ad678d29437dff2c5a413629d`.
+All 20 stage checkpoints had finite model/runtime tensors and finite Adam
+moments. Full matrices, costs, run IDs, and log paths are in the bilingual gate
+reports `reports/faithful_standard_cl_gate_{en,zh}.md`.
+
 ## Official Asset Lock / 官方数据锁
 
 Source repository: `D:/Desktop/Research/my_first/my_first_research/officially_benchmark/O_LoRA/O-LoRA`  
@@ -66,6 +79,25 @@ Source code license: MIT (repository `LICENSE`).
 | agnews | World; Sports; Business; Science or Technology | 4,000 | 7,600 | `935fe86eb687d3d0...45d7a2a` | `4cbed43bd30eb284...778849` |
 
 The official `dev.json` and `test.json` files are byte-identical for these four tasks (same SHA-256). The new loader never trains on either file and records this provenance explicitly. The official source’s default evaluation cap is 200 rows, so the frozen run uses the first 200 test rows rather than silently treating all 7,600 rows as a paper-equivalent test set.
+
+### Prompt example / Prompt 示例
+
+The following is the exact formatted input for row 1 of the immutable Amazon
+test asset (`label = negative`). The reference is shown below the prompt only
+for audit readability; it is not available to the decoding trie.
+
+```text
+Task: SC
+Dataset: amazon
+Instruction: What is the sentiment of the following paragraph? Choose one from the option.
+Option: very negative, negative, neutral, positive, very positive
+Text: Title: Very fragile...arrived broken
+Text: The set is cute, but refrigerator door was broken on arrival and not repairable. The table top and hutch had come apart and required regluing. This set will not stand up to play.
+
+Answer:
+```
+
+Reference / 参考答案: `negative`.
 
 ## Paper-Specific Differences / 论文差异
 
