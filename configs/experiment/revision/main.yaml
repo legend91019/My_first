@@ -1,7 +1,7 @@
 name: main
 models: [qwen3_4b_base, qwen3_8b_base]
-benchmarks: [standard_cl_4]
+benchmarks: [official_cl_benchmark_v3]
 orders: [order_1, order_2, order_3]
-methods: [seq_lora, replay_5pct, lwf, ewc, projected_lora, olora, n_lora, sd_lora, inflora, cl_lora, gorp, sfor, olora_bsr, sd_lora_bsr]
+methods: [seq_lora, inc_lora, replay_5pct, lwf, ewc, projected_lora, olora, n_lora, sd_lora, inflora, cl_lora, gorp, sfor, mature_sfor, olora_bsr, sd_lora_bsr]
 seeds: [42, 2026, 38]
 variant: main_outcomes

@@ -20,7 +20,7 @@ class SliceRunnerTest(unittest.TestCase):
         cells = select_cells(
             "main",
             model="qwen3_4b_base",
-            benchmark="standard_cl_4",
+            benchmark="official_cl_benchmark_v3",
             order="order_1",
             seed=42,
         )
@@ -80,7 +80,7 @@ class SliceRunnerTest(unittest.TestCase):
         cell = select_cells(
             "main",
             model="qwen3_4b_base",
-            benchmark="standard_cl_4",
+            benchmark="official_cl_benchmark_v3",
             method="seq_lora",
             order="order_1",
             seed=42,
@@ -127,7 +127,7 @@ class SliceRunnerTest(unittest.TestCase):
         cells = select_cells(
             "main",
             model="qwen3_4b_base",
-            benchmark="standard_cl_4",
+            benchmark="official_cl_benchmark_v3",
             order="order_1",
             seed=42,
         )
@@ -142,7 +142,7 @@ class SliceRunnerTest(unittest.TestCase):
         cells = select_cells(
             "main",
             model="qwen3_4b_base",
-            benchmark="standard_cl_4",
+            benchmark="official_cl_benchmark_v3",
             order="order_1",
             seed=42,
         )

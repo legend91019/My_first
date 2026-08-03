@@ -6,12 +6,14 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.config.schema import MethodConfig
 from sfor_cl.evaluation.sequence import sequence_summary
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.factory import adaptation_mode
+from sfor_cl.runtime import revision_experiments
 from sfor_cl.runtime.manifest import stable_run_id
 from sfor_cl.runtime.planner import run_planner
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
@@ -315,7 +317,9 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
         self.assertIn("ewc", {cell.method for cell in cells})
         self.assertIn("n_lora", {cell.method for cell in cells})
-        self.assertEqual({cell.benchmark for cell in cells}, {"standard_cl_4"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
         self.assertEqual(
             {cell.order for cell in cells}, {"order_1", "order_2", "order_3"}
         )
@@ -326,6 +330,77 @@ class RevisionProtocolTest(unittest.TestCase):
         }
         self.assertEqual(counts["inc_lora"], 18)
         self.assertEqual(counts["mature_sfor"], 18)
+
+    def test_faithful_main_grid_auditor_reports_the_complete_axes(self) -> None:
+        audit = getattr(revision_experiments, "audit_faithful_main_grid", None)
+        self.assertIsNotNone(audit)
+
+        report = audit(expand_revision_recipe("main"))
+
+        self.assertEqual(report["cell_count"], 288)
+        self.assertEqual(report["cells_per_method"], 18)
+        self.assertEqual(report["benchmark"], "official_cl_benchmark_v3")
+        self.assertEqual(report["models"], ("qwen3_4b_base", "qwen3_8b_base"))
+        self.assertEqual(report["orders"], ("order_1", "order_2", "order_3"))
+        self.assertEqual(report["seeds"], (42, 2026, 38))
+
+    def test_revision_yaml_mirrors_match_the_executable_v3_axes(self) -> None:
+        main = yaml.safe_load(
+            (ROOT / "configs/experiment/revision/main.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        validation = yaml.safe_load(
+            (ROOT / "configs/experiment/revision/baseline_validation.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        cells = expand_revision_recipe("main")
+
+        self.assertEqual(main["benchmarks"], ["official_cl_benchmark_v3"])
+        self.assertEqual(validation["benchmarks"], ["official_cl_benchmark_v3"])
+        self.assertEqual(main["models"], ["qwen3_4b_base", "qwen3_8b_base"])
+        self.assertEqual(main["orders"], ["order_1", "order_2", "order_3"])
+        self.assertEqual(main["seeds"], [42, 2026, 38])
+        self.assertEqual(main["methods"], list(dict.fromkeys(c.method for c in cells)))
+        self.assertEqual(len(main["methods"]), 16)
+
+    def test_every_main_cell_resolves_the_faithful_v3_protocol(self) -> None:
+        for cell in expand_revision_recipe("main"):
+            with self.subTest(cell=cell.cell_id):
+                config = compose_paper_config(cell.command().split()[4:])
+                self.assertEqual(config.benchmark.name, "official_cl_benchmark_v3")
+                self.assertEqual(config.benchmark.prompt_template, "olora_literal_v1")
+                self.assertEqual(
+                    {
+                        task.name: task.train_samples
+                        for task in config.benchmark.tasks
+                    },
+                    {
+                        "dbpedia": 10_000,
+                        "amazon": 5_000,
+                        "yahoo": 10_000,
+                        "agnews": 4_000,
+                    },
+                )
+                self.assertEqual(
+                    {task.test_samples for task in config.benchmark.tasks}, {7_600}
+                )
+                self.assertEqual(config.method.rank, 8)
+                self.assertEqual(config.method.alpha, 32)
+                self.assertEqual(config.method.dropout, 0.1)
+                self.assertEqual(config.method.target_modules, ("q_proj", "v_proj"))
+                self.assertEqual(config.trainer.epochs, 1)
+                self.assertEqual(config.trainer.micro_batch_size, 1)
+                self.assertEqual(config.trainer.gradient_accumulation_steps, 8)
+                self.assertEqual(config.trainer.learning_rate, 1e-4)
+                self.assertEqual(config.trainer.weight_decay, 0.0)
+                self.assertEqual(config.trainer.scheduler, "constant")
+                self.assertEqual(config.trainer.max_input_length, 512)
+                self.assertEqual(config.evaluation.batch_size, 4)
+                self.assertEqual(config.evaluation.max_new_tokens, 50)
+                self.assertEqual(config.evaluation.decoding, "free_greedy")
+                self.assertFalse(config.probe.enabled)
 
     def test_fixed_total_rank_matches_four_task_capacity(self) -> None:
         cells = expand_revision_recipe("fixed_total_rank")
@@ -382,7 +457,7 @@ class RevisionProtocolTest(unittest.TestCase):
             [
                 "experiment=revision/main",
                 "model=qwen3_4b_base",
-                "benchmark=standard_cl_4",
+                "benchmark=official_cl_benchmark_v3",
                 "method=seq_lora",
                 "experiment.variant=main_outcomes",
             ]

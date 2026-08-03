@@ -35,6 +35,9 @@ MAIN_METHODS = (
     "olora_bsr",
     "sd_lora_bsr",
 )
+FAITHFUL_MAIN_MODELS = ("qwen3_4b_base", "qwen3_8b_base")
+FAITHFUL_MAIN_ORDERS = ("order_1", "order_2", "order_3")
+FAITHFUL_MAIN_BENCHMARK = "official_cl_benchmark_v3"
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -119,7 +122,7 @@ def _validation_grid() -> tuple[ExperimentCell, ...]:
                 ExperimentCell(
                     recipe="baseline_validation",
                     model="qwen3_4b_base",
-                    benchmark="standard_cl_4",
+                    benchmark=FAITHFUL_MAIN_BENCHMARK,
                     method=method,
                     seed=42,
                     order="order_1",
@@ -154,10 +157,10 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "main": _grid(
             "main",
             "revision_main_table",
-            models=("qwen3_4b_base", "qwen3_8b_base"),
-            benchmarks=("standard_cl_4",),
+            models=FAITHFUL_MAIN_MODELS,
+            benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
             methods=MAIN_METHODS,
-            orders=("order_1", "order_2", "order_3"),
+            orders=FAITHFUL_MAIN_ORDERS,
             variants=("main_outcomes",),
         ),
         "baseline_validation": _validation_grid(),
@@ -204,7 +207,11 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             "references",
             "revision_reference_table",
             models=("qwen3_4b_base", "qwen3_8b_base"),
-            benchmarks=("standard_cl_4", "classification_5", "trace"),
+            benchmarks=(
+                FAITHFUL_MAIN_BENCHMARK,
+                "classification_5",
+                "trace",
+            ),
             methods=("per_task_lora", "mtl_lora"),
         ),
         "full_references": _grid(
@@ -283,8 +290,60 @@ def expand_revision_recipe(name: str) -> tuple[ExperimentCell, ...]:
     if normalized == "all":
         return tuple(cell for cells in recipes.values() for cell in cells)
     try:
-        return recipes[normalized]
+        cells = recipes[normalized]
     except KeyError as exc:
         raise KeyError(
             f"unknown revision recipe {name!r}; choose from {sorted(recipes)}"
         ) from exc
+    if normalized == "main":
+        audit_faithful_main_grid(cells)
+    return cells
+
+
+def audit_faithful_main_grid(
+    cells: tuple[ExperimentCell, ...],
+) -> dict[str, object]:
+    expected_count = (
+        len(MAIN_METHODS)
+        * len(FAITHFUL_MAIN_MODELS)
+        * len(FAITHFUL_MAIN_ORDERS)
+        * len(PAPER_SEEDS)
+    )
+    if len(cells) != expected_count:
+        raise ValueError(
+            f"faithful main grid requires {expected_count} cells, got {len(cells)}"
+        )
+    axes = {
+        "methods": tuple(dict.fromkeys(cell.method for cell in cells)),
+        "models": tuple(dict.fromkeys(cell.model for cell in cells)),
+        "orders": tuple(dict.fromkeys(cell.order for cell in cells)),
+        "seeds": tuple(dict.fromkeys(cell.seed for cell in cells)),
+    }
+    expected_axes = {
+        "methods": MAIN_METHODS,
+        "models": FAITHFUL_MAIN_MODELS,
+        "orders": FAITHFUL_MAIN_ORDERS,
+        "seeds": PAPER_SEEDS,
+    }
+    if axes != expected_axes:
+        raise ValueError(f"faithful main grid axes differ: {axes!r}")
+    if {cell.benchmark for cell in cells} != {FAITHFUL_MAIN_BENCHMARK}:
+        raise ValueError("faithful main grid must use official_cl_benchmark_v3")
+    if {cell.variant for cell in cells} != {"main_outcomes"}:
+        raise ValueError("faithful main grid must use main_outcomes")
+    if any(cell.recipe != "main" or cell.namespace != "revision" for cell in cells):
+        raise ValueError("faithful main grid has an invalid recipe or namespace")
+    cell_ids = {cell.cell_id for cell in cells}
+    if len(cell_ids) != len(cells):
+        raise ValueError("faithful main grid contains duplicate cell IDs")
+    counts = {
+        method: sum(cell.method == method for cell in cells) for method in MAIN_METHODS
+    }
+    if set(counts.values()) != {18}:
+        raise ValueError(f"faithful main grid method counts differ: {counts!r}")
+    return {
+        "cell_count": len(cells),
+        "cells_per_method": 18,
+        "benchmark": FAITHFUL_MAIN_BENCHMARK,
+        **axes,
+    }
