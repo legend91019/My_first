@@ -76,6 +76,7 @@ single-seed gate cells, not order aggregates or main-table results.
 | Seq-LoRA | 0.811382 | 0.823224 | -0.015789 | 0.015789 | 0/76,000 | 0/30,400 | 5,499.2s |
 | Replay-5% | 0.813158 | 0.821086 | -0.010570 | 0.010570 | 1/76,000 | 1/30,400 | 5,467.2s |
 | LwF | 0.788980 | 0.792500 | -0.004693 | 0.004912 | 332/76,000 | 315/30,400 | 6,174.3s |
+| EWC | 0.812039 | 0.818750 | -0.008947 | 0.008947 | 1/76,000 | 1/30,400 | 6,191.0s |
 | O-LoRA | 0.806382 | 0.819342 | -0.017281 | 0.017325 | 32/76,000 | 25/30,400 | 5,839.0s |
 
 ```text
@@ -96,6 +97,12 @@ lwf
 [0.988684, 0.591184]
 [0.989079, 0.581447, 0.737763]
 [0.989211, 0.578026, 0.736053, 0.852632]
+
+ewc
+[0.988289]
+[0.988026, 0.637500]
+[0.982632, 0.621579, 0.751184]
+[0.987632, 0.629342, 0.733158, 0.898026]
 
 olora
 [0.987368]
@@ -120,6 +127,16 @@ wall was 6,174.3s; peak allocated/reserved memory was
 59,654,923,264/70,411,878,400 bytes. Its auxiliary teacher-forward budget was
 exactly `0/5000/10000/4000`. Every task's recorded total equaled CE plus
 weighted KL to floating-point tolerance, and all scanned tensors were finite.
+
+EWC training wall was 3,284.00s, evaluation walls summed to 2,892.66s, and cell
+wall was 6,191.0s; peak allocated/reserved memory was
+59,643,126,272/70,434,947,072 bytes. Fisher examples were exactly
+`100/100/100/100`, adding 400 single-example forward/backward passes outside
+the shared optimizer-step budget. Its float32 mean-plus-Fisher state grew
+`23,592,960 -> 47,185,920 -> 70,778,880 -> 94,371,840` bytes while deployed
+adapter capacity remained 2,949,120 parameters. All 5,184 scanned arrays were
+finite, every Fisher entry was nonnegative, and the final endpoint historical
+penalty was 0.029368.
 
 O-LoRA capacity grew exactly
 `2,949,120 -> 5,898,240 -> 8,847,360 -> 11,796,480` stored parameters, with
@@ -150,7 +167,14 @@ behavior requires disclosure: 298 of 302 final AG News invalid outputs were
 This class-prefix collapse is model/method behavior under free generation, not
 a parser, label-table, reference-leakage, or decoding failure. All such outputs
 remain wrong under official exact match. Projected LoRA and SFOR remain paused
-until EWC completes its v3 cell.
+for review of the now-complete five-method anchor.
+
+EWC passes its adapted implementation/protocol gate. Its only invalid output
+was Yahoo prediction `Law & Legal`, outside the official Options; it was
+counted wrong. The audit found no parser, label-table, reference leakage, or
+systemic generation fault. The canonical protocol-contract SHA-256
+`27d9c5dfdaf2efc726f179821981e6ed27ee1c68d2c0ae1df5374a682c4681b9`
+matches all five v3 cells.
 
 ## v2 Order-1 / Seed-42 Closed-Set Diagnostic
 
@@ -230,7 +254,7 @@ preferred ranking.
 |---|---|
 | pass | `seq_lora` protocol control passed its faithful v3 cell |
 | adapted | `replay_5pct`, `lwf`, `ewc`, `olora`, `inc_lora`, `projected_lora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `sfor`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
-| blocked | None due to nonzero free-generation invalid rate; EWC remains pending its v3 single-cell gate |
+| blocked | None due to nonzero free-generation invalid rate; later groups remain paused for staged review |
 | fail | None established by the documentation audit |
 
 `inflora` and `cl_lora` are explicitly LLM adaptations of vision methods.
@@ -299,6 +323,8 @@ weighted-KL/CE ratio.
 - v3 Replay log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/replay_5pct_qwen3_4b_order1_seed42_20260803T100757+0800.log`
 - v3 LwF run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-cc56595c2e`
 - v3 LwF log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/lwf_qwen3_4b_order1_seed42_20260803T114639+0800.log`
+- v3 EWC run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-8f1826d3dc`
+- v3 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/ewc_qwen3_4b_order1_seed42_20260803T134029+0800.log`
 - v2 Seq run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -310,10 +336,9 @@ weighted-KL/CE ratio.
 - v2 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-The diagnostic and literal-prompt v3 Seq/Replay/LwF/O-LoRA cells are complete,
-and all pass their applicable protocol and implementation gates. The nonzero O-LoRA
-invalid rate remains a reported metric, with every invalid output scored wrong;
-it is not a release blocker. EWC must still complete its v3 single-cell gate
-before Projected LoRA or SFOR begins. Groups A/B/C and the
-288-cell grid remain paused. Constrained decoding is not an acceptable way to
-hide free-generation invalid outputs.
+The literal-prompt v3 Seq/Replay/LwF/EWC/O-LoRA cells are complete and pass
+their applicable protocol and implementation gates. Every invalid output is
+reported and scored wrong; invalid rates are disclosure metrics, not blockers. The five-method
+anchor is closed, but Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid
+remain paused for staged review. Constrained decoding is not an acceptable way
+to hide free-generation invalid outputs.

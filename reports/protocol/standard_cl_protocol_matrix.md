@@ -5,10 +5,10 @@ Version: `official_cl_benchmark_v3`
 Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
 
 Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA, Replay-5%,
-LwF, and O-LoRA faithful cells passed their applicable protocol and
-implementation gates. EWC still requires a v3 cell before the five-method
-anchor closes.
-Groups A/B/C and the 288-cell grid are not released.
+LwF, EWC, and O-LoRA faithful cells passed their applicable protocol and
+implementation gates, closing the five-method Order-1/seed-42 anchor.
+Groups A/B/C and the 288-cell grid are not released; Projected LoRA and SFOR
+remain paused for the anchor review.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
 
@@ -99,7 +99,15 @@ tensors were finite. Its 332/76,000 invalid outputs were counted wrong and
 reported. Of these, 298 were final AG News predictions of `Science` instead of
 the official full option `Science or Technology`: a method-specific class-prefix
 collapse, not a parser, label-table, reference-leakage, or decoding failure.
-Group A remains paused because the EWC v3 anchor cell is not complete.
+EWC passed its adapted implementation/protocol gate with `AA=0.812039`,
+`LA=0.818750`, `BWT=-0.008947`, and `FM=0.008947`. It used the exact
+`100/100/100/100` Fisher budget; all 5,184 scanned state arrays were finite,
+all Fisher entries were nonnegative, and its endpoint historical penalties
+were nonzero. Its single invalid prediction among 76,000 was reported and
+counted wrong. The canonical protocol-contract hash
+`27d9c5dfdaf2efc726f179821981e6ed27ee1c68d2c0ae1df5374a682c4681b9`
+matches all five v3 cells. Group A remains paused for review of the closed
+five-method anchor.
 
 ## Official Asset Lock / 官方数据锁
 
