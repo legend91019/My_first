@@ -13,6 +13,19 @@ from sfor_cl.runtime.slice_runner import (
     completed_cell_ids,
     select_cells,
 )
+from sfor_cl.runtime.validation_selection import load_deployment_identity
+
+DEPLOYMENT_IDENTITY = {
+    "commit_sha": "1" * 40,
+    "tree_sha": "2" * 40,
+    "archive_sha256": "3" * 64,
+}
+
+
+def _deployment_record(root: Path) -> Path:
+    path = root / "DEPLOYMENT.json"
+    path.write_text(json.dumps(DEPLOYMENT_IDENTITY), encoding="utf-8")
+    return path
 
 
 class SliceRunnerTest(unittest.TestCase):
@@ -147,9 +160,34 @@ class SliceRunnerTest(unittest.TestCase):
             seed=42,
         )
         with tempfile.TemporaryDirectory() as directory:
-            missing = Path(directory) / "missing.json"
+            root = Path(directory)
+            missing = root / "missing.json"
             with self.assertRaisesRegex(FileNotFoundError, "selection lock"):
-                prepare_execution_cells("main", cells, missing)
+                prepare_execution_cells(
+                    "main", cells, missing, _deployment_record(root)
+                )
+
+    def test_validation_execution_records_the_current_deployment(self) -> None:
+        cells = select_cells(
+            "baseline_validation",
+            method="ewc",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            deployment = _deployment_record(root)
+
+            selected = prepare_execution_cells(
+                "baseline_validation", cells, root / "unused.json", deployment
+            )
+            self.assertEqual(
+                load_deployment_identity(deployment), DEPLOYMENT_IDENTITY
+            )
+
+        for cell in selected:
+            self.assertIn(
+                'experiment.deployment_commit="' + "1" * 40 + '"',
+                cell.overrides,
+            )
 
     def test_fixed_total_execution_applies_the_main_selection_lock(self) -> None:
         cells = select_cells(
@@ -165,11 +203,16 @@ class SliceRunnerTest(unittest.TestCase):
         with patch(
             "scripts.run_revision_slice.apply_validation_selection_lock",
             return_value=cells,
-        ) as apply_lock:
-            selected = prepare_execution_cells("fixed_total_rank", cells, lock)
+        ) as apply_lock, tempfile.TemporaryDirectory() as directory:
+            deployment = _deployment_record(Path(directory))
+            selected = prepare_execution_cells(
+                "fixed_total_rank", cells, lock, deployment
+            )
 
         self.assertEqual(selected, cells)
-        apply_lock.assert_called_once_with(cells, lock)
+        apply_lock.assert_called_once_with(
+            cells, lock, deployment_identity=DEPLOYMENT_IDENTITY
+        )
 
 
 if __name__ == "__main__":

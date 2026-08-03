@@ -25,6 +25,8 @@ def main() -> int:
         json.dumps(
             {
                 "output": str(args.output),
+                "schema_version": lock["schema_version"],
+                "benchmark": lock["benchmark"],
                 "method_count": len(lock["methods"]),
                 "validation_split_hash": lock["validation_split_hash"],
             },

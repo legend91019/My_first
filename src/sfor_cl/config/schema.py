@@ -132,8 +132,12 @@ class ExperimentConfig:
     selection_candidate_id: str = ""
     selection_config_hash: str = ""
     validation_split_hash: str = ""
+    selection_lock_hash: str = ""
     protocol_hash: str = ""
     asset_manifest_hash: str = ""
+    deployment_commit: str = ""
+    deployment_tree: str = ""
+    deployment_archive_sha256: str = ""
 
 
 @dataclass(frozen=True, slots=True)

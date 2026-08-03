@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,72 @@ def _task(**overrides: object) -> TaskAudit:
     }
     values.update(overrides)
     return TaskAudit(**values)
+
+
+DEPLOYMENT_IDENTITY = {
+    "commit_sha": "1" * 40,
+    "tree_sha": "2" * 40,
+    "archive_sha256": "3" * 64,
+}
+
+
+def _deployment_overrides() -> tuple[str, ...]:
+    return tuple(
+        f"experiment.deployment_{name.removesuffix('_sha')}={json.dumps(value)}"
+        for name, value in DEPLOYMENT_IDENTITY.items()
+    )
+
+
+def _write_complete_validation_runs(runs: Path) -> dict[str, object]:
+    runs.mkdir()
+    split = validation_split_metadata(
+        (
+            ("dbpedia", tuple(range(1_000))),
+            ("amazon", tuple(range(500))),
+            ("yahoo", tuple(range(1_000))),
+            ("agnews", tuple(range(400))),
+        ),
+        seed=42,
+        fraction=0.1,
+    )
+    for index, cell in enumerate(expand_revision_recipe("baseline_validation")):
+        run = runs / cell.cell_id
+        (run / "metrics").mkdir(parents=True)
+        resolved_config = compose_paper_config(
+            [*cell.command().split()[4:], *_deployment_overrides()]
+        )
+        resolved = asdict(resolved_config)
+        (run / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "status": "complete",
+                    "config_hash": config_hash(resolved),
+                    "protocol_contract": {
+                        "protocol_hash": resolved_config.experiment.protocol_hash,
+                        "asset_manifest_hash": (
+                            resolved_config.experiment.asset_manifest_hash
+                        ),
+                        "tasks": [
+                            task.name for task in resolved_config.benchmark.tasks
+                        ],
+                        "prompt_template": (
+                            resolved_config.benchmark.prompt_template
+                        ),
+                        "evaluation_decoding": resolved_config.evaluation.decoding,
+                    },
+                    "validation": split,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run / "resolved_config.yaml").write_text(
+            json.dumps(resolved),
+            encoding="utf-8",
+        )
+        (run / "metrics" / "summary.json").write_text(
+            json.dumps({"aa": float(index % 4)}), encoding="utf-8"
+        )
+    return split
 
 
 def test_main_provenance_is_complete_and_marks_adaptations() -> None:
@@ -145,58 +212,28 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
     tmp_path: Path,
 ) -> None:
     runs = tmp_path / "runs"
-    runs.mkdir()
-    validation_cells = expand_revision_recipe("baseline_validation")
-    for index, cell in enumerate(validation_cells):
-        run = runs / cell.cell_id
-        (run / "metrics").mkdir(parents=True)
-        method_values = {
-            override.removeprefix("method.").split("=", 1)[0]: float(
-                override.split("=", 1)[1]
-            )
-            for override in cell.overrides
-        }
-        resolved = {
-            "method": {"name": cell.method, **method_values},
-            "experiment": {
-                "variant": "validation_only",
-                "cell_id": cell.cell_id,
-            },
-        }
-        (run / "manifest.json").write_text(
-            json.dumps(
-                {
-                    "status": "complete",
-                    "config_hash": config_hash(resolved),
-                    "validation": {
-                        "split_kind": "validation",
-                        "split_hash": "shared-split",
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        (run / "resolved_config.yaml").write_text(
-            json.dumps(resolved),
-            encoding="utf-8",
-        )
-        candidate_index = index % 4
-        (run / "metrics" / "summary.json").write_text(
-            json.dumps({"aa": float(candidate_index)}), encoding="utf-8"
-        )
+    split = _write_complete_validation_runs(runs)
 
     lock_path = tmp_path / "selection.json"
     lock = build_validation_selection_lock(runs, lock_path)
     main = select_cells(
         "main",
         model="qwen3_4b_base",
-        benchmark="standard_cl_4",
+        benchmark="official_cl_benchmark_v3",
         order="order_1",
         seed=42,
     )
-    selected = apply_validation_selection_lock(main, lock_path)
+    selected = apply_validation_selection_lock(
+        main, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
+    )
 
     assert lock_path.is_file()
+    assert lock["schema_version"] == 2
+    assert lock["benchmark"] == "official_cl_benchmark_v3"
+    assert lock["protocol_hash"] == "official_cl_benchmark_v3"
+    assert len(lock["asset_manifest_hash"]) == 64
+    assert lock["validation_split"] == split
+    assert lock["deployment_identity"] == DEPLOYMENT_IDENTITY
     assert len(lock["methods"]) == 16
     assert lock["methods"]["inc_lora"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["mature_sfor"]["selection_mode"] == "fixed_official"
@@ -213,7 +250,15 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
         override.startswith("experiment.selection_config_hash=")
         for override in ewc.overrides
     )
-    assert 'experiment.validation_split_hash="shared-split"' in ewc.overrides
+    assert (
+        f'experiment.validation_split_hash="{split["split_hash"]}"'
+        in ewc.overrides
+    )
+    assert 'experiment.deployment_commit="' + "1" * 40 + '"' in ewc.overrides
+    assert any(
+        override.startswith("experiment.selection_lock_hash=")
+        for override in ewc.overrides
+    )
 
     selected_config = compose_paper_config(ewc.command().split()[4:])
     assert isinstance(selected_config.experiment.selection_candidate_id, str)
@@ -228,16 +273,82 @@ def test_main_selection_lock_rejects_missing_or_incomplete_files(
     cells = select_cells(
         "main",
         model="qwen3_4b_base",
-        benchmark="standard_cl_4",
+        benchmark="official_cl_benchmark_v3",
         order="order_1",
         seed=42,
     )
     with pytest.raises(FileNotFoundError, match="selection lock"):
-        apply_validation_selection_lock(cells, tmp_path / "missing.json")
+        apply_validation_selection_lock(
+            cells,
+            tmp_path / "missing.json",
+            deployment_identity=DEPLOYMENT_IDENTITY,
+        )
     incomplete = tmp_path / "incomplete.json"
     incomplete.write_text(json.dumps({"schema_version": 1, "methods": {}}))
-    with pytest.raises(ValueError, match="all 16"):
-        apply_validation_selection_lock(cells, incomplete)
+    with pytest.raises(ValueError, match="schema 2"):
+        apply_validation_selection_lock(
+            cells, incomplete, deployment_identity=DEPLOYMENT_IDENTITY
+        )
+
+
+def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
+    tmp_path: Path,
+) -> None:
+    runs = tmp_path / "runs"
+    _write_complete_validation_runs(runs)
+    lock_path = tmp_path / "selection.json"
+    lock = build_validation_selection_lock(runs, lock_path)
+    cells = select_cells(
+        "main",
+        model="qwen3_4b_base",
+        benchmark="official_cl_benchmark_v3",
+        order="order_1",
+        seed=42,
+    )
+
+    lock["benchmark"] = "standard_cl_4"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    with pytest.raises(ValueError, match="benchmark"):
+        apply_validation_selection_lock(
+            cells, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
+        )
+
+    lock = build_validation_selection_lock(runs, lock_path)
+    lock["asset_manifest_hash"] = "4" * 64
+    lock["contract_hash"] = config_hash(
+        {
+            key: value
+            for key, value in lock.items()
+            if key not in {"methods", "contract_hash"}
+        }
+    )
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    with pytest.raises(ValueError, match="asset"):
+        apply_validation_selection_lock(
+            cells, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
+        )
+
+    lock = build_validation_selection_lock(runs, lock_path)
+    lock["validation_split"]["split_seed"] = 2026
+    lock["contract_hash"] = config_hash(
+        {
+            key: value
+            for key, value in lock.items()
+            if key not in {"methods", "contract_hash"}
+        }
+    )
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    with pytest.raises(ValueError, match="split"):
+        apply_validation_selection_lock(
+            cells, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
+        )
+
+    build_validation_selection_lock(runs, lock_path)
+    changed_deployment = {**DEPLOYMENT_IDENTITY, "commit_sha": "4" * 40}
+    with pytest.raises(ValueError, match="deployment"):
+        apply_validation_selection_lock(
+            cells, lock_path, deployment_identity=changed_deployment
+        )
 
 
 def test_validation_lock_rejects_incomplete_and_nonfinite_candidate_runs(

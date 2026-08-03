@@ -88,6 +88,8 @@ MAIN_SELECTION_METHODS = (
     "sd_lora_bsr",
 )
 _METHOD_FIELD_ALIASES = {"cl_kd_weight": "cl_lora_kd_weight"}
+_SELECTION_BENCHMARK = "official_cl_benchmark_v3"
+_DEPLOYMENT_KEYS = ("commit_sha", "tree_sha", "archive_sha256")
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +224,8 @@ def build_validation_selection_lock(
     records: dict[str, list[CandidateResult]] = {
         method: [] for method in VALIDATION_GRIDS
     }
+    candidate_metadata: dict[tuple[str, str], dict[str, Any]] = {}
+    shared_contract: dict[str, Any] | None = None
     for manifest_path in sorted(runs_root.glob("*/manifest.json")):
         run_root = manifest_path.parent
         resolved_path = run_root / "resolved_config.yaml"
@@ -257,7 +261,20 @@ def build_validation_selection_lock(
             raise ValueError(f"validation config hash is missing for {run_root.name}")
         if manifest_hash != config_hash(resolved):
             raise ValueError(f"validation config hash mismatch for {run_root.name}")
+        contract = _validation_contract(resolved, manifest)
+        if shared_contract is None:
+            shared_contract = contract
+        elif contract != shared_contract:
+            raise ValueError(
+                f"validation protocol contract differs for {run_root.name}"
+            )
         candidate_id = _candidate_id(method, method_config)
+        method_hash = config_hash(method_config)
+        candidate_metadata[(method, manifest_hash)] = {
+            "resolved_method_config_hash": method_hash,
+            "source_run_id": run_root.name,
+            "source_deployment_identity": contract["deployment_identity"],
+        }
         records[method].append(
             CandidateResult(
                 candidate_id=candidate_id,
@@ -273,6 +290,8 @@ def build_validation_selection_lock(
         method: select_validation_candidate(method_records)
         for method, method_records in records.items()
     }
+    if shared_contract is None:
+        raise ValueError("no complete validation candidates were found")
     split_hashes = {record.split_hash for record in selections.values()}
     if len(split_hashes) != 1 or not next(iter(split_hashes)):
         raise ValueError("all methods must share one non-empty validation split hash")
@@ -281,11 +300,14 @@ def build_validation_selection_lock(
     for method in MAIN_SELECTION_METHODS:
         if method in selections:
             record = selections[method]
+            metadata = candidate_metadata[(method, record.config_hash)]
             methods[method] = {
                 **asdict(record),
                 "validation_config_hash": record.config_hash,
+                "source_config_hash": record.config_hash,
                 "validation_split_hash": record.split_hash,
                 "overrides": list(_candidate_overrides(method, record.candidate_id)),
+                **metadata,
             }
         else:
             fixed_hash = _fixed_method_config_hash(method)
@@ -294,34 +316,181 @@ def build_validation_selection_lock(
                 "candidate_id": method,
                 "config_hash": fixed_hash,
                 "validation_config_hash": fixed_hash,
+                "source_config_hash": fixed_hash,
                 "validation_split_hash": split_hash,
                 "scores": [],
                 "overrides": [],
+                "resolved_method_config_hash": fixed_hash,
+                "source_run_id": "",
+                "source_deployment_identity": shared_contract[
+                    "deployment_identity"
+                ],
             }
     lock = {
-        "schema_version": 1,
+        "schema_version": 2,
         "source_variant": "validation_only",
+        "benchmark": shared_contract["benchmark"],
+        "protocol_hash": shared_contract["protocol_hash"],
+        "asset_manifest_hash": shared_contract["asset_manifest_hash"],
+        "validation_split": shared_contract["validation_split"],
         "validation_split_hash": split_hash,
+        "deployment_identity": shared_contract["deployment_identity"],
         "methods": methods,
     }
+    lock["contract_hash"] = config_hash(
+        {key: value for key, value in lock.items() if key != "methods"}
+    )
     atomic_json(lock_path, lock)
     return lock
 
 
-def _validated_lock(lock_path: Path) -> dict[str, Any]:
+def _validation_contract(
+    resolved: dict[str, Any], manifest: dict[str, Any]
+) -> dict[str, Any]:
+    experiment = resolved.get("experiment", {})
+    benchmark = resolved.get("benchmark", {})
+    evaluation = resolved.get("evaluation", {})
+    if not all(
+        isinstance(section, dict)
+        for section in (experiment, benchmark, evaluation)
+    ):
+        raise ValueError("validation resolved config has invalid sections")
+    benchmark_name = benchmark.get("name")
+    if benchmark_name != _SELECTION_BENCHMARK:
+        raise ValueError(
+            "validation selection requires official_cl_benchmark_v3 benchmark"
+        )
+    protocol_hash = experiment.get("protocol_hash")
+    asset_hash = experiment.get("asset_manifest_hash")
+    if protocol_hash != benchmark_name or not _is_sha256(asset_hash):
+        raise ValueError("validation protocol or asset hash is invalid")
+    deployment = _deployment_identity(experiment)
+    protocol = manifest.get("protocol_contract")
+    if not isinstance(protocol, dict):
+        raise ValueError("validation manifest protocol contract is missing")
+    expected_protocol = {
+        "protocol_hash": protocol_hash,
+        "asset_manifest_hash": asset_hash,
+        "tasks": [task["name"] for task in benchmark.get("tasks", [])],
+        "prompt_template": benchmark.get("prompt_template"),
+        "evaluation_decoding": evaluation.get("decoding"),
+    }
+    for key, value in expected_protocol.items():
+        if protocol.get(key) != value:
+            raise ValueError(f"validation manifest protocol differs for {key}")
+    split = manifest.get("validation")
+    if not isinstance(split, dict) or split.get("split_kind") != "validation":
+        raise ValueError("validation split metadata is missing")
+    if (
+        split.get("split_seed") != benchmark.get("split_seed")
+        or split.get("holdout_fraction") != 0.1
+        or not isinstance(split.get("split_hash"), str)
+        or not split["split_hash"]
+    ):
+        raise ValueError("validation split seed, fraction, or hash is invalid")
+    expected_counts = {
+        task["name"]: {"count": round(int(task["train_samples"]) * 0.1)}
+        for task in benchmark.get("tasks", [])
+    }
+    if split.get("tasks") != expected_counts:
+        raise ValueError("validation split task counts differ from the v3 holdout")
+    return {
+        "benchmark": benchmark_name,
+        "protocol_hash": protocol_hash,
+        "asset_manifest_hash": asset_hash,
+        "validation_split": split,
+        "deployment_identity": deployment,
+    }
+
+
+def _deployment_identity(experiment: dict[str, Any]) -> dict[str, str]:
+    identity = {
+        "commit_sha": experiment.get("deployment_commit"),
+        "tree_sha": experiment.get("deployment_tree"),
+        "archive_sha256": experiment.get("deployment_archive_sha256"),
+    }
+    _validate_deployment_identity(identity)
+    return identity  # type: ignore[return-value]
+
+
+def _validate_deployment_identity(identity: dict[str, Any]) -> None:
+    if set(identity) != set(_DEPLOYMENT_KEYS):
+        raise ValueError("deployment identity fields are incomplete")
+    for key in ("commit_sha", "tree_sha"):
+        value = identity[key]
+        if not isinstance(value, str) or len(value) != 40 or not _is_hex(value):
+            raise ValueError(f"deployment {key} is invalid")
+    if not _is_sha256(identity["archive_sha256"]):
+        raise ValueError("deployment archive_sha256 is invalid")
+
+
+def load_deployment_identity(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        raise FileNotFoundError(f"deployment record does not exist: {path}")
+    payload = _read_json(path)
+    identity = {key: payload.get(key) for key in _DEPLOYMENT_KEYS}
+    _validate_deployment_identity(identity)
+    return {key: str(identity[key]) for key in _DEPLOYMENT_KEYS}
+
+
+def apply_deployment_identity(
+    cells: tuple["ExperimentCell", ...], identity: dict[str, str]
+) -> tuple["ExperimentCell", ...]:
+    _validate_deployment_identity(identity)
+    overrides = (
+        "experiment.deployment_commit=" + json.dumps(identity["commit_sha"]),
+        "experiment.deployment_tree=" + json.dumps(identity["tree_sha"]),
+        "experiment.deployment_archive_sha256="
+        + json.dumps(identity["archive_sha256"]),
+    )
+    return tuple(
+        replace(cell, overrides=cell.overrides + overrides) for cell in cells
+    )
+
+
+def _validated_lock(
+    lock_path: Path,
+    cells: tuple["ExperimentCell", ...],
+    deployment_identity: dict[str, str],
+) -> dict[str, Any]:
     if not lock_path.is_file():
         raise FileNotFoundError(f"selection lock does not exist: {lock_path}")
     lock = _read_json(lock_path)
     methods = lock.get("methods")
-    if (
-        lock.get("schema_version") != 1
-        or not isinstance(methods, dict)
-        or set(methods) != set(MAIN_SELECTION_METHODS)
+    if lock.get("schema_version") != 2:
+        raise ValueError("selection lock must use schema 2")
+    if not isinstance(methods, dict) or set(methods) != set(
+        MAIN_SELECTION_METHODS
     ):
         raise ValueError(
             "selection lock must contain all "
             f"{len(MAIN_SELECTION_METHODS)} approved methods"
         )
+    _validate_deployment_identity(deployment_identity)
+    if lock.get("deployment_identity") != deployment_identity:
+        raise ValueError("selection lock deployment identity differs")
+    if (
+        lock.get("benchmark") != _SELECTION_BENCHMARK
+        or lock.get("protocol_hash") != _SELECTION_BENCHMARK
+    ):
+        raise ValueError("selection lock benchmark or protocol is not faithful v3")
+    if not _is_sha256(lock.get("asset_manifest_hash")):
+        raise ValueError("selection lock asset hash is invalid")
+    validation_split = lock.get("validation_split")
+    if (
+        not isinstance(validation_split, dict)
+        or validation_split.get("split_hash") != lock.get("validation_split_hash")
+    ):
+        raise ValueError("selection lock validation split contract is invalid")
+    expected_contract_hash = config_hash(
+        {
+            key: value
+            for key, value in lock.items()
+            if key not in {"methods", "contract_hash"}
+        }
+    )
+    if lock.get("contract_hash") != expected_contract_hash:
+        raise ValueError("selection lock contract hash differs")
     split_hash = lock.get("validation_split_hash")
     if not isinstance(split_hash, str) or not split_hash:
         raise ValueError("selection lock has no validation split hash")
@@ -349,14 +518,64 @@ def _validated_lock(lock_path: Path) -> dict[str, Any]:
                 raise ValueError(f"selected overrides are not canonical for {method}")
         elif entry.get("overrides") != []:
             raise ValueError(f"fixed-official method {method} cannot have overrides")
+        if entry.get("source_deployment_identity") != deployment_identity:
+            raise ValueError(f"selection deployment identity differs for {method}")
+        if not _is_sha256(entry.get("resolved_method_config_hash")):
+            raise ValueError(f"selected method config hash is invalid for {method}")
+    _validate_target_cells(cells, lock)
     return lock
 
 
+def _validate_target_cells(
+    cells: tuple["ExperimentCell", ...], lock: dict[str, Any]
+) -> None:
+    from sfor_cl.config.presets import compose_paper_config
+
+    if not cells:
+        raise ValueError("selection lock cannot be applied to an empty cell slice")
+    first = compose_paper_config(cells[0].command().split()[4:])
+    split = lock["validation_split"]
+    expected_counts = {
+        task.name: {"count": round(task.train_samples * 0.1)}
+        for task in first.benchmark.tasks
+    }
+    if (
+        split.get("split_kind") != "validation"
+        or split.get("split_seed") != first.benchmark.split_seed
+        or split.get("holdout_fraction") != 0.1
+        or split.get("tasks") != expected_counts
+    ):
+        raise ValueError("selection lock validation split differs from target cells")
+    for cell in cells:
+        base = compose_paper_config(cell.command().split()[4:])
+        if base.benchmark.name != lock["benchmark"]:
+            raise ValueError("selection lock benchmark differs from target cells")
+        if base.experiment.protocol_hash != lock["protocol_hash"]:
+            raise ValueError("selection lock protocol differs from target cells")
+        if base.experiment.asset_manifest_hash != lock["asset_manifest_hash"]:
+            raise ValueError("selection lock asset differs from target cells")
+        entry = lock["methods"].get(cell.method)
+        if not isinstance(entry, dict):
+            raise ValueError(f"main cell method is absent from lock: {cell.method}")
+        selected = replace(
+            cell, overrides=cell.overrides + tuple(entry["overrides"])
+        )
+        selected_config = compose_paper_config(selected.command().split()[4:])
+        if config_hash(asdict(selected_config.method)) != entry.get(
+            "resolved_method_config_hash"
+        ):
+            raise ValueError(f"selected method config differs for {cell.method}")
+
+
 def apply_validation_selection_lock(
-    cells: tuple["ExperimentCell", ...], lock_path: Path
+    cells: tuple["ExperimentCell", ...],
+    lock_path: Path,
+    *,
+    deployment_identity: dict[str, str],
 ) -> tuple["ExperimentCell", ...]:
-    lock = _validated_lock(lock_path)
+    lock = _validated_lock(lock_path, cells, deployment_identity)
     methods = lock["methods"]
+    lock_hash = config_hash(lock)
     selected: list[ExperimentCell] = []
     for cell in cells:
         if cell.method not in methods:
@@ -372,6 +591,13 @@ def apply_validation_selection_lock(
             + json.dumps(str(entry["validation_config_hash"])),
             "experiment.validation_split_hash="
             + json.dumps(str(lock["validation_split_hash"])),
+            "experiment.selection_lock_hash=" + json.dumps(lock_hash),
+            "experiment.deployment_commit="
+            + json.dumps(deployment_identity["commit_sha"]),
+            "experiment.deployment_tree="
+            + json.dumps(deployment_identity["tree_sha"]),
+            "experiment.deployment_archive_sha256="
+            + json.dumps(deployment_identity["archive_sha256"]),
         )
         selected.append(
             replace(
@@ -404,6 +630,15 @@ def require_main_selection(config: "RootConfig") -> None:
     selected_hash = config.experiment.selection_config_hash
     if not _is_sha256(selected_hash):
         raise ValueError("main_outcomes selection config hash is invalid")
+    if not _is_sha256(config.experiment.selection_lock_hash):
+        raise ValueError("main_outcomes selection lock hash is invalid")
+    _validate_deployment_identity(
+        {
+            "commit_sha": config.experiment.deployment_commit,
+            "tree_sha": config.experiment.deployment_tree,
+            "archive_sha256": config.experiment.deployment_archive_sha256,
+        }
+    )
     if method in VALIDATION_GRIDS:
         candidate_id = config.experiment.selection_candidate_id
         expected_overrides = _candidate_overrides(method, candidate_id)
@@ -420,7 +655,13 @@ def require_main_selection(config: "RootConfig") -> None:
 def _fixed_method_config_hash(method: str) -> str:
     from sfor_cl.config.presets import compose_paper_config
 
-    resolved = compose_paper_config([f"method={method}"])
+    resolved = compose_paper_config(
+        [
+            "model=qwen3_4b_base",
+            f"benchmark={_SELECTION_BENCHMARK}",
+            f"method={method}",
+        ]
+    )
     return config_hash(asdict(resolved.method))
 
 
@@ -428,3 +669,7 @@ def _is_sha256(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(
         character in "0123456789abcdef" for character in value.lower()
     )
+
+
+def _is_hex(value: str) -> bool:
+    return all(character in "0123456789abcdef" for character in value.lower())
