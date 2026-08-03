@@ -11,6 +11,7 @@ build/
 .vendor/
 .tools/
 .mplconfig/
+.deployments/
 model/weights/
 model/lock.json
 data/prepared/
