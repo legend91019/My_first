@@ -28,7 +28,9 @@ MAIN_TABLE_METHODS = (
     "olora_bsr",
     "sd_lora_bsr",
 )
+MAIN_TABLE_MODELS = ("qwen3_4b_base", "qwen3_8b_base")
 MAIN_ORDERS = ("order_1", "order_2", "order_3")
+MAIN_SEEDS = (42, 2026, 38)
 MAIN_METRICS = ("aa", "la", "bwt", "fm", "invalid_count", "invalid_rate")
 _TASK_RESOURCE_FIELDS = frozenset(
     {
@@ -58,36 +60,33 @@ _HARDWARE_FIELDS = frozenset(
 )
 
 
-def aggregate_main_table(
+def aggregate_main_group(
     rows: Sequence[dict[str, Any]],
 ) -> tuple[dict[str, Any], ...]:
     cells = tuple(rows)
     if not cells:
-        raise ValueError("main-table aggregation requires complete cells")
+        raise ValueError("main-group aggregation requires complete cells")
     for row in cells:
         _validate_main_cell(row)
-    identities = {
-        (
-            str(row["benchmark"]),
-            str(row["protocol_hash"]),
-            str(row["asset_manifest_hash"]),
-        )
-        for row in cells
-    }
+    identities = {_main_identity(row) for row in cells}
     if len(identities) != 1:
-        raise ValueError("main-table cells do not share one protocol contract")
+        raise ValueError(
+            "main-group cells do not share one run identity/protocol contract"
+        )
     identity = next(iter(identities))
     keys = [
         (row["model"], row["method"], row["order"], int(row["seed"]))
         for row in cells
     ]
     if len(set(keys)) != len(keys):
-        raise ValueError("main-table cells contain a duplicate axis tuple")
+        raise ValueError("main-group cells contain a duplicate axis tuple")
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in cells:
         key = (str(row["model"]), str(row["method"]))
         grouped.setdefault(key, []).append(row)
+    if len(grouped) != 1:
+        raise ValueError("main-group aggregation requires one model and method")
     results: list[dict[str, Any]] = []
     for (model, method), group in sorted(
         grouped.items(),
@@ -103,7 +102,7 @@ def aggregate_main_table(
                 raise ValueError(
                     f"main-table seed grid is incomplete for {model}/{method}/{order}"
                 )
-            summary: dict[str, Any] = {"n": 3, "seeds": (42, 2026, 38)}
+            summary: dict[str, Any] = {"n": 3, "seeds": MAIN_SEEDS}
             for metric in MAIN_METRICS:
                 try:
                     aggregate = aggregate_three_seeds(
@@ -134,6 +133,10 @@ def aggregate_main_table(
                 "benchmark": identity[0],
                 "protocol_hash": identity[1],
                 "asset_manifest_hash": identity[2],
+                "selection_lock_hash": identity[3],
+                "deployment_commit": identity[4],
+                "deployment_tree": identity[5],
+                "deployment_archive_sha256": identity[6],
                 "orders": orders,
                 "avg": {
                     metric: float(
@@ -149,18 +152,78 @@ def aggregate_main_table(
     return tuple(results)
 
 
+def aggregate_main_table(
+    rows: Sequence[dict[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    cells = tuple(rows)
+    expected_axes = {
+        (model, method, order, seed)
+        for model in MAIN_TABLE_MODELS
+        for method in MAIN_TABLE_METHODS
+        for order in MAIN_ORDERS
+        for seed in MAIN_SEEDS
+    }
+    actual_axes = {
+        (
+            str(row.get("model", "")),
+            str(row.get("method", "")),
+            str(row.get("order", "")),
+            int(row.get("seed", -1)),
+        )
+        for row in cells
+    }
+    if len(cells) != 288 or len(actual_axes) != 288 or actual_axes != expected_axes:
+        raise ValueError("complete main-table aggregation requires exactly 288 cells")
+    identities = {_main_identity(row) for row in cells}
+    if len(identities) != 1:
+        raise ValueError("main-table cells do not share one run identity")
+    results: list[dict[str, Any]] = []
+    for model in MAIN_TABLE_MODELS:
+        for method in MAIN_TABLE_METHODS:
+            group = [
+                row
+                for row in cells
+                if row["model"] == model and row["method"] == method
+            ]
+            results.extend(aggregate_main_group(group))
+    return tuple(results)
+
+
+def _main_identity(row: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        str(row.get("benchmark", "")),
+        str(row.get("protocol_hash", "")),
+        str(row.get("asset_manifest_hash", "")),
+        str(row.get("selection_lock_hash", "")),
+        str(row.get("deployment_commit", "")),
+        str(row.get("deployment_tree", "")),
+        str(row.get("deployment_archive_sha256", "")),
+    )
+
+
 def _validate_main_cell(row: dict[str, Any]) -> None:
     method = str(row.get("method", ""))
     if method not in MAIN_TABLE_METHODS:
         raise ValueError(f"main-table method is not approved: {method!r}")
     if row.get("status", "complete") != "complete":
         raise ValueError(f"main-table cell is incomplete for {method}")
+    if row.get("experiment") != "revision/main":
+        raise ValueError("main-table cell is not from experiment=revision/main")
+    if row.get("variant") != "main_outcomes":
+        raise ValueError("main-table cell is not variant=main_outcomes")
     if row.get("benchmark") != "official_cl_benchmark_v3":
         raise ValueError("main-table cell is not faithful v3")
     if row.get("protocol_hash") != "official_cl_benchmark_v3" or not _is_sha256(
         row.get("asset_manifest_hash")
     ):
         raise ValueError("main-table cell protocol contract is invalid")
+    if not _is_sha256(row.get("selection_lock_hash")):
+        raise ValueError("main-table selection lock identity is invalid")
+    for key in ("deployment_commit", "deployment_tree"):
+        if not _is_hex_digest(row.get(key), 40):
+            raise ValueError("main-table deployment identity is invalid")
+    if not _is_sha256(row.get("deployment_archive_sha256")):
+        raise ValueError("main-table deployment identity is invalid")
     for metric in MAIN_METRICS:
         try:
             value = float(row[metric])
@@ -202,6 +265,12 @@ def _validate_main_cell(row: dict[str, Any]) -> None:
 
 def _is_sha256(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(
+        character in "0123456789abcdef" for character in value.lower()
+    )
+
+
+def _is_hex_digest(value: Any, length: int) -> bool:
+    return isinstance(value, str) and len(value) == length and all(
         character in "0123456789abcdef" for character in value.lower()
     )
 

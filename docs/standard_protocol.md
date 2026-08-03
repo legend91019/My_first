@@ -1,55 +1,71 @@
 # Standard Main Protocol / 标准主实验协议
 
-## 中文
+## 中文说明
 
-标准比较表使用四个文本分类任务，而不是旧稿的 `classification_5`：
+标准主表只使用只读的官方 `CL_Benchmark` 资产和
+`official_cl_benchmark_v3` 命名空间。旧 `standard_cl_4` 使用 Hugging Face
+数据、数字标签和自行抽样，只保留为 task-identity-free numeric-label stress
+test，不得与 v3 主结果聚合。
 
-| Order | 任务序列 |
+任务顺序固定为：
+
+| Order | 任务顺序 |
 | --- | --- |
-| 1 | DBpedia -> Amazon -> Yahoo -> AG News |
-| 2 | DBpedia -> Amazon -> AG News -> Yahoo |
-| 3 | Yahoo -> Amazon -> AG News -> DBpedia |
+| Order 1 | DBpedia -> Amazon -> Yahoo -> AG News |
+| Order 2 | DBpedia -> Amazon -> AG News -> Yahoo |
+| Order 3 | Yahoo -> Amazon -> AG News -> DBpedia |
 
-仓库中的实际数据集标识分别为 `dbpedia_14`、`amazon_polarity`、
-`yahoo_answers_topics` 和 `ag_news`。每个任务固定选择 2,000 个训练样本和
-500 个测试样本，数据划分 seed 为 42；模型随机 seed 为 42、2026、38。
+官方训练样本数依次为 10,000、5,000、10,000、4,000；每个任务使用完整的
+7,600 条测试样本。Amazon 是五分类语义标签
+`very negative / negative / neutral / positive / very positive`，其他任务也使用
+官方语义类别。prompt 使用 O-LoRA 字面模板，评估使用自由 greedy generation
+和官方 normalized exact match；非法输出计错并单独披露，不要求非法率为零。
 
-完整主表包含 14 种方法、Qwen3-4B/8B、三种 order 和三种 seed，共 252 个 cell；
-每个模型各 126 个。方法依次为 SeqLoRA、Replay-5%、LwF、EWC、Projected LoRA、
-O-LoRA、N-LoRA、SD-LoRA、InfLoRA、CL-LoRA、GORP、SFOR、O-LoRA + BSR 和
-SD-LoRA + BSR。SD-LoRA、InfLoRA 和 CL-LoRA 明确标为 causal-LM adaptation。
+共享配置为 rank 8、alpha 32、dropout 0.1、q_proj/v_proj、1 epoch、
+micro batch 1、gradient accumulation 8、AdamW、learning rate 1e-4、
+weight decay 0、constant scheduler、warmup 0、最大输入长度 512、
+评估 batch 4、最大生成长度 50。模型 seed 为 42、2026、38。
 
-所有方法使用 rank 8、alpha 16、dropout 0.05、Q/V target、1 epoch、有效 batch 8，
-并在每个任务重新创建相同 AdamW 与 scheduler。Replay-5% 替换 5% 训练位置而不增加
-optimizer step。GORP 仅保留论文规定的 Adam 一阶矩与 full Q/V 投影例外。
-`classification_5` 与 TRACE 保留为独立实验，不得与标准表合并。
+主表有 16 种方法、Qwen3-4B/8B、三个 order 和三个 seed，共 288 cells。
+每个 order 先对三个 seed 计算 mean +/- std，再报告三个 order 的 Avg。
+LA、BWT、FM 和非法输出率使用相同聚合边界。
+
+十种可调方法各有四个预声明候选，共 40 个 validation cells，只使用
+Qwen3-4B、Order 1、seed 42 的确定性 10% training holdout。Seq-LoRA、
+IncLoRA、Replay-5%、Projected LoRA、SD-LoRA 和 Mature SFOR 使用冻结的
+论文值/预声明默认值。schema-3 selection lock 绑定所有候选分数、获胜
+candidate、source run/config、共享配置、数据资产和部署身份。
+
+正式启动前必须重新校验 `DEPLOYMENT.json` 中每个 tracked file 的大小和
+SHA-256。完整主表聚合只接受同一个 selection lock 和同一个
+commit/tree/archive 身份下的精确 288-cell 网格；9-cell 方法组只能用于单组聚合。
 
 ## English
 
-The standard comparison uses four classification tasks rather than the old
-`classification_5` benchmark. Orders 1-3 are listed in the table above and
-map to the dataset identifiers `dbpedia_14`, `amazon_polarity`,
-`yahoo_answers_topics`, and `ag_news`.
+The standard main table uses only the read-only official `CL_Benchmark`
+assets under `official_cl_benchmark_v3`. The legacy `standard_cl_4`
+benchmark remains a task-identity-free numeric-label stress test and cannot be
+aggregated with v3 results.
 
-Each task uses a deterministic 2,000/500 train/test selection with split seed
-42. Model seeds are 42, 2026, and 38. The corrected grid has 14 methods across
-Qwen3-4B/8B, three task orders, and three seeds: 252 main-table cells, or 126
-per model. SD-LoRA, InfLoRA, and CL-LoRA are labeled causal-LM adaptations.
+Official train sizes are 10,000/5,000/10,000/4,000 and every task uses all
+7,600 test rows. Labels are the official semantic classes, including the
+five-class Amazon scale. The prompt is the literal O-LoRA template. Evaluation
+uses free greedy generation and official normalized exact match; invalid
+outputs count as errors and are disclosed rather than forced to zero.
 
-All rows share rank 8, alpha 16, dropout 0.05, Q/V targets, one epoch, effective
-batch size 8, task-local AdamW, and a task-local scheduler. Replay-5% replaces
-positions without adding optimizer steps. GORP's declared Adam-first-moment and
-full-Q/V projection is the sole optimizer exception. `classification_5` and
-TRACE remain separate practical benchmarks.
+All main methods share rank 8, alpha 32, dropout 0.1, Q/V targets, one epoch,
+micro batch 1, gradient accumulation 8, AdamW at 1e-4, weight decay 0,
+constant scheduling with no warmup, max input length 512, evaluation batch 4,
+and max generation length 50. Seeds are 42, 2026, and 38.
 
-Ten methods with method-specific hyperparameters are selected from four
-predeclared candidates on deterministic 10% training holdouts. SeqLoRA,
-Replay-5%, Projected LoRA, and SD-LoRA use fixed official/protocol values. A
-generated selection lock records the candidate, validation config hash, and
-shared split hash for every main-table run; test metrics cannot enter selection.
+The exact main grid is 16 methods x 2 models x 3 orders x 3 seeds = 288 cells.
+Each order reports three-seed mean +/- std before the three order means are
+averaged. AA, LA, BWT, FM, and invalid-output rates use the same boundary.
 
-Resource reporting separates training and evaluation wall time and derives
-GPU-hours from measured elapsed time and the actual visible GPU count. Each
-manifest also records GPU model and memory, precision, optimizer steps,
-training examples, trainable and stored parameters, peak allocated/reserved
-memory, auxiliary forwards, Fisher examples, and method-specific SVD costs.
+Forty validation cells cover four candidates for each of ten tunable methods
+on a deterministic Qwen3-4B, Order-1, seed-42 training holdout. The schema-3
+selection lock binds every candidate score and source, the deterministic
+winner, shared protocol, assets, and deployment identity. Execution rehashes
+every deployed tracked file. Full-table aggregation requires the exact
+288-cell grid from one lock and one commit/tree/archive deployment; a 9-cell
+method group is diagnostic aggregation only.

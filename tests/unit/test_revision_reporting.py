@@ -5,6 +5,8 @@ from sfor_cl.methods.provenance import MAIN_PROVENANCE
 from sfor_cl.reporting import revision as revision_reporting
 from sfor_cl.reporting.revision import (
     MAIN_TABLE_METHODS,
+    aggregate_main_group,
+    aggregate_main_table,
     attach_intransigence,
     main_table_rows,
 )
@@ -23,12 +25,18 @@ class RevisionReportingTest(unittest.TestCase):
                         "status": "complete",
                         "run_id": f"seq-{order}-{seed}",
                         "model": "qwen3_4b_base",
+                        "experiment": "revision/main",
+                        "variant": "main_outcomes",
                         "benchmark": "official_cl_benchmark_v3",
                         "method": "seq_lora",
                         "order": order,
                         "seed": seed,
                         "protocol_hash": "official_cl_benchmark_v3",
                         "asset_manifest_hash": "a" * 64,
+                        "selection_lock_hash": "b" * 64,
+                        "deployment_commit": "c" * 40,
+                        "deployment_tree": "d" * 40,
+                        "deployment_archive_sha256": "e" * 64,
                         "aa": base,
                         "la": base + 0.02,
                         "bwt": -base / 10,
@@ -85,7 +93,7 @@ class RevisionReportingTest(unittest.TestCase):
         return rows
 
     def test_main_table_aggregates_three_seeds_inside_each_order(self) -> None:
-        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        aggregate = getattr(revision_reporting, "aggregate_main_group", None)
         self.assertIsNotNone(aggregate)
 
         result = aggregate(self._complete_main_cells())
@@ -101,7 +109,7 @@ class RevisionReportingTest(unittest.TestCase):
         self.assertEqual(len(row["cells"]), 9)
 
     def test_main_table_rejects_incomplete_duplicate_or_mixed_cells(self) -> None:
-        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        aggregate = getattr(revision_reporting, "aggregate_main_group", None)
         self.assertIsNotNone(aggregate)
         rows = self._complete_main_cells()
 
@@ -115,7 +123,7 @@ class RevisionReportingTest(unittest.TestCase):
             aggregate(mixed)
 
     def test_main_table_rejects_nonfinite_matrix_and_resource_gaps(self) -> None:
-        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        aggregate = getattr(revision_reporting, "aggregate_main_group", None)
         self.assertIsNotNone(aggregate)
         rows = self._complete_main_cells()
 
@@ -131,6 +139,51 @@ class RevisionReportingTest(unittest.TestCase):
         del resources[0]["protocol"]["tasks"][0]["executed_steps"]
         with self.assertRaisesRegex(ValueError, "resource"):
             aggregate(resources)
+
+    def test_full_main_table_requires_exact_288_cell_grid(self) -> None:
+        with self.assertRaisesRegex(ValueError, "288"):
+            aggregate_main_table(self._complete_main_cells())
+
+        rows = []
+        for model in ("qwen3_4b_base", "qwen3_8b_base"):
+            for method in MAIN_TABLE_METHODS:
+                provenance = MAIN_PROVENANCE[method]
+                for source in self._complete_main_cells():
+                    row = copy.deepcopy(source)
+                    row["run_id"] = (
+                        f"{model}-{method}-{row['order']}-{row['seed']}"
+                    )
+                    row["model"] = model
+                    row["method"] = method
+                    row["provenance"] = {
+                        "label": provenance.label,
+                        "repository": provenance.repository,
+                        "commit": provenance.commit,
+                        "adaptation": provenance.adaptation,
+                        "omissions": provenance.omissions,
+                    }
+                    rows.append(row)
+
+        result = aggregate_main_table(rows)
+
+        self.assertEqual(len(rows), 288)
+        self.assertEqual(len(result), 32)
+
+    def test_main_group_rejects_non_main_and_mixed_deployment_cells(self) -> None:
+        smoke = self._complete_main_cells()
+        smoke[0]["variant"] = "anchor_gate"
+        with self.assertRaisesRegex(ValueError, "main_outcomes"):
+            aggregate_main_group(smoke)
+
+        mixed = self._complete_main_cells()
+        mixed[-1]["selection_lock_hash"] = "f" * 64
+        with self.assertRaisesRegex(ValueError, "identity"):
+            aggregate_main_group(mixed)
+
+        mixed = self._complete_main_cells()
+        mixed[-1]["deployment_tree"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "identity"):
+            aggregate_main_group(mixed)
 
     def test_main_table_covers_all_sixteen_audited_methods(self) -> None:
         self.assertEqual(len(MAIN_TABLE_METHODS), 16)

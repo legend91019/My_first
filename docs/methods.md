@@ -50,7 +50,8 @@ than overwriting all but the most recent task.
 `projected_lora` is the renamed historical Base SVD LoRA baseline;
 `adaptive_svd_ft` is the separate full-parameter Sculpting baseline.
 
-The main table has 14 methods. SD-LoRA, InfLoRA, and CL-LoRA are explicit
+The main table has 16 methods, including Incremental LoRA and Mature SFOR.
+SD-LoRA, InfLoRA, and CL-LoRA are explicit
 causal-LM adaptations. GORP trains selected full Q/V weights together with its
 low-rank factors. SFOR is Projected LoRA + BSR, with O-LoRA + BSR and SD-LoRA
 + BSR testing whether the repair layer transfers across host mechanisms.

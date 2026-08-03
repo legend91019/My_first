@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -23,8 +24,31 @@ DEPLOYMENT_IDENTITY = {
 
 
 def _deployment_record(root: Path) -> Path:
+    tracked = root / "deployment_marker.txt"
+    tracked.write_text("deployed\n", encoding="utf-8")
+    tracked_files = [
+        {
+            "path": tracked.name,
+            "git_blob": "4" * 40,
+            "sha256": hashlib.sha256(tracked.read_bytes()).hexdigest(),
+            "size": tracked.stat().st_size,
+        }
+    ]
+    manifest_hash = hashlib.sha256(
+        json.dumps(tracked_files, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     path = root / "DEPLOYMENT.json"
-    path.write_text(json.dumps(DEPLOYMENT_IDENTITY), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                **DEPLOYMENT_IDENTITY,
+                "tracked_file_manifest_sha256": manifest_hash,
+                "tracked_files": tracked_files,
+            }
+        ),
+        encoding="utf-8",
+    )
     return path
 
 
@@ -189,11 +213,25 @@ class SliceRunnerTest(unittest.TestCase):
                 cell.overrides,
             )
 
+    def test_execution_rejects_a_tampered_deployed_file(self) -> None:
+        cells = select_cells("baseline_validation", method="ewc")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            deployment = _deployment_record(root)
+            (root / "deployment_marker.txt").write_text(
+                "tampered\n", encoding="utf-8"
+            )
+
+            with self.assertRaisesRegex(ValueError, "tracked file"):
+                prepare_execution_cells(
+                    "baseline_validation", cells, root / "unused.json", deployment
+                )
+
     def test_fixed_total_execution_applies_the_main_selection_lock(self) -> None:
         cells = select_cells(
             "fixed_total_rank",
             model="qwen3_4b_base",
-            benchmark="standard_cl_4",
+            benchmark="official_cl_benchmark_v3",
             method="inflora",
             order="order_1",
             seed=42,

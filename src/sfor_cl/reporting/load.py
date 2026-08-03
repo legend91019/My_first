@@ -26,6 +26,12 @@ def _config_axes(config: dict[str, Any]) -> dict[str, Any]:
         "cell_id": experiment.get("cell_id", ""),
         "protocol_hash": experiment.get("protocol_hash", ""),
         "asset_manifest_hash": experiment.get("asset_manifest_hash", ""),
+        "selection_lock_hash": experiment.get("selection_lock_hash", ""),
+        "deployment_commit": experiment.get("deployment_commit", ""),
+        "deployment_tree": experiment.get("deployment_tree", ""),
+        "deployment_archive_sha256": experiment.get(
+            "deployment_archive_sha256", ""
+        ),
     }
 
 

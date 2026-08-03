@@ -67,9 +67,9 @@ class DocumentationSmokeTest(unittest.TestCase):
         combined = "\n".join((protocol, experiments, lineage, methods))
 
         for token in (
-            "14 methods",
+            "16 methods",
             "40 validation cells",
-            "252 main-table cells",
+            "288 cells",
             "old 180-cell",
             "training wall time",
             "evaluation wall time",

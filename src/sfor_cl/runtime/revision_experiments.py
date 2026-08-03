@@ -169,7 +169,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                 "fixed_total_rank",
                 "revision_fixed_total_rank",
                 models=("qwen3_4b_base", "qwen3_8b_base"),
-                benchmarks=("standard_cl_4",),
+                benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
                 methods=TASK_BLOCK_METHODS,
                 ranks=(2,),
                 orders=("order_1", "order_2", "order_3"),
@@ -180,7 +180,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                 "fixed_total_rank",
                 "revision_fixed_total_rank",
                 models=("qwen3_4b_base", "qwen3_8b_base"),
-                benchmarks=("standard_cl_4",),
+                benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
                 methods=tuple(
                     method
                     for method in MAIN_METHODS
@@ -195,7 +195,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                 "fixed_total_rank",
                 "revision_fixed_total_rank",
                 models=("qwen3_4b_base", "qwen3_8b_base"),
-                benchmarks=("standard_cl_4",),
+                benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
                 methods=("mature_sfor",),
                 ranks=(8,),
                 orders=("order_1", "order_2", "order_3"),

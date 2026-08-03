@@ -94,12 +94,17 @@ launch.
 
 ```bash
 PYTHONPATH=src python scripts/run_revision_slice.py \
-  --recipe main --model qwen3_4b_base --benchmark standard_cl_4 \
-  --order order_1 --seed 42 --execute
+  --recipe main --model qwen3_4b_base \
+  --benchmark official_cl_benchmark_v3 \
+  --order order_1 --seed 42 \
+  --selection-lock reports/validation_selection.json \
+  --deployment-record DEPLOYMENT.json
 ```
 
-The resumable slice runner executes the first ten main cells in order, writes one
-log per cell, skips complete manifests, and stops on the first non-zero exit.
+Without `--execute`, this is a dry-run of the sixteen method cells. Formal
+execution additionally verifies the schema-3 selection lock and every tracked
+file recorded by `DEPLOYMENT.json`, writes one log per cell, skips matching
+complete manifests, and stops on the first non-zero exit.
 
 原投稿轨道仍可独立审计：
 

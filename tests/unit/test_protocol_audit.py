@@ -65,6 +65,19 @@ def _deployment_overrides() -> tuple[str, ...]:
     )
 
 
+def _seal_selection_lock(lock: dict[str, object]) -> None:
+    lock["contract_hash"] = config_hash(
+        {
+            key: value
+            for key, value in lock.items()
+            if key not in {"methods", "contract_hash", "lock_hash"}
+        }
+    )
+    lock["lock_hash"] = config_hash(
+        {key: value for key, value in lock.items() if key != "lock_hash"}
+    )
+
+
 def _write_complete_validation_runs(runs: Path) -> dict[str, object]:
     runs.mkdir()
     split = validation_split_metadata(
@@ -228,16 +241,26 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
     )
 
     assert lock_path.is_file()
-    assert lock["schema_version"] == 2
+    assert lock["schema_version"] == 3
     assert lock["benchmark"] == "official_cl_benchmark_v3"
     assert lock["protocol_hash"] == "official_cl_benchmark_v3"
     assert len(lock["asset_manifest_hash"]) == 64
     assert lock["validation_split"] == split
     assert lock["deployment_identity"] == DEPLOYMENT_IDENTITY
+    assert lock["validation_axes"] == {
+        "model": "qwen3_4b_base",
+        "order": "order_1",
+        "seed": 42,
+    }
+    assert len(lock["shared_config_hash"]) == 64
+    assert lock["lock_hash"] == config_hash(
+        {key: value for key, value in lock.items() if key != "lock_hash"}
+    )
     assert len(lock["methods"]) == 16
     assert lock["methods"]["inc_lora"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["mature_sfor"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["ewc"]["selection_mode"] == "validation_selected"
+    assert len(lock["methods"]["ewc"]["candidates"]) == 4
     assert "method.ewc_lambda=10000.0" in next(
         cell.overrides for cell in selected if cell.method == "ewc"
     )
@@ -259,6 +282,7 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
         override.startswith("experiment.selection_lock_hash=")
         for override in ewc.overrides
     )
+    assert f'experiment.selection_lock_hash="{lock["lock_hash"]}"' in ewc.overrides
 
     selected_config = compose_paper_config(ewc.command().split()[4:])
     assert isinstance(selected_config.experiment.selection_candidate_id, str)
@@ -285,10 +309,72 @@ def test_main_selection_lock_rejects_missing_or_incomplete_files(
         )
     incomplete = tmp_path / "incomplete.json"
     incomplete.write_text(json.dumps({"schema_version": 1, "methods": {}}))
-    with pytest.raises(ValueError, match="schema 2"):
+    with pytest.raises(ValueError, match="schema 3"):
         apply_validation_selection_lock(
             cells, incomplete, deployment_identity=DEPLOYMENT_IDENTITY
         )
+
+
+def test_selection_lock_rejects_tampered_scores_even_if_rehashed(
+    tmp_path: Path,
+) -> None:
+    runs = tmp_path / "runs"
+    _write_complete_validation_runs(runs)
+    lock_path = tmp_path / "selection.json"
+    lock = build_validation_selection_lock(runs, lock_path)
+    cells = select_cells(
+        "main",
+        model="qwen3_4b_base",
+        benchmark="official_cl_benchmark_v3",
+        order="order_1",
+        seed=42,
+    )
+
+    scores = [list(item) for item in lock["methods"]["ewc"]["scores"]]
+    scores[0][1] = 99.0
+    lock["methods"]["ewc"]["scores"] = scores
+    _seal_selection_lock(lock)
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="candidate evidence"):
+        apply_validation_selection_lock(
+            cells, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
+        )
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("model", "alias", "qwen3_8b_base"),
+        ("root", "seed", 2026),
+        ("benchmark", "order", "order_2"),
+        ("method", "rank", 16),
+        ("trainer", "scheduler", "linear"),
+        ("evaluation", "max_new_tokens", 51),
+    ],
+)
+def test_validation_lock_rejects_wrong_axes_or_shared_protocol(
+    tmp_path: Path,
+    section: str,
+    field: str,
+    value: object,
+) -> None:
+    runs = tmp_path / "runs"
+    _write_complete_validation_runs(runs)
+    resolved_path = sorted(runs.glob("*/resolved_config.yaml"))[0]
+    resolved = json.loads(resolved_path.read_text(encoding="utf-8"))
+    if section == "root":
+        resolved[field] = value
+    else:
+        resolved[section][field] = value
+    resolved_path.write_text(json.dumps(resolved), encoding="utf-8")
+    manifest_path = resolved_path.with_name("manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["config_hash"] = config_hash(resolved)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="validation (axes|shared config)"):
+        build_validation_selection_lock(runs, tmp_path / "selection.json")
 
 
 def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
@@ -307,6 +393,7 @@ def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
     )
 
     lock["benchmark"] = "standard_cl_4"
+    _seal_selection_lock(lock)
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
     with pytest.raises(ValueError, match="benchmark"):
         apply_validation_selection_lock(
@@ -315,13 +402,7 @@ def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
 
     lock = build_validation_selection_lock(runs, lock_path)
     lock["asset_manifest_hash"] = "4" * 64
-    lock["contract_hash"] = config_hash(
-        {
-            key: value
-            for key, value in lock.items()
-            if key not in {"methods", "contract_hash"}
-        }
-    )
+    _seal_selection_lock(lock)
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
     with pytest.raises(ValueError, match="asset"):
         apply_validation_selection_lock(
@@ -330,13 +411,7 @@ def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
 
     lock = build_validation_selection_lock(runs, lock_path)
     lock["validation_split"]["split_seed"] = 2026
-    lock["contract_hash"] = config_hash(
-        {
-            key: value
-            for key, value in lock.items()
-            if key not in {"methods", "contract_hash"}
-        }
-    )
+    _seal_selection_lock(lock)
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
     with pytest.raises(ValueError, match="split"):
         apply_validation_selection_lock(

@@ -436,6 +436,19 @@ class RevisionProtocolTest(unittest.TestCase):
                 if cell.method == "mature_sfor"
             )
         )
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
+        task_block_cell = next(
+            cell for cell in cells if cell.method == "inflora"
+        )
+        config = compose_paper_config(task_block_cell.command().split()[4:])
+        self.assertEqual(config.benchmark.name, "official_cl_benchmark_v3")
+        self.assertEqual(config.method.rank, 2)
+        self.assertEqual(config.method.alpha, 4)
+        self.assertEqual(config.method.dropout, 0.1)
+        self.assertEqual(config.trainer.scheduler, "constant")
+        self.assertEqual(config.evaluation.decoding, "free_greedy")
 
     def test_baseline_validation_has_four_train_holdout_candidates_per_method(
         self,
@@ -501,6 +514,7 @@ class RevisionProtocolTest(unittest.TestCase):
                 f"benchmark.order={cell.order}",
                 f"experiment.variant={cell.variant}",
                 f"seed={cell.seed}",
+                *cell.overrides,
             ]
             with self.subTest(cell=cell.cell_id):
                 compose_paper_config(overrides)

@@ -404,12 +404,21 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         )
     if config.benchmark.name in OFFICIAL_BENCHMARKS:
         constrained = config.benchmark.name == OFFICIAL_BENCHMARK_V2
+        fixed_total_rank = config.experiment.variant == "fixed_total_rank"
         config = replace(
             config,
             method=replace(
                 config.method,
-                rank=8,
-                alpha=32,
+                rank=(
+                    config.method.rank
+                    if fixed_total_rank and "rank" in explicit_method_fields
+                    else 8
+                ),
+                alpha=(
+                    config.method.alpha
+                    if fixed_total_rank and "alpha" in explicit_method_fields
+                    else 32
+                ),
                 dropout=0.1,
                 target_modules=("q_proj", "v_proj"),
             ),

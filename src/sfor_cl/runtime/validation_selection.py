@@ -3,7 +3,7 @@ import math
 import random
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from sfor_cl.runtime.manifest import atomic_json, canonical_json, config_hash
@@ -90,6 +90,37 @@ MAIN_SELECTION_METHODS = (
 _METHOD_FIELD_ALIASES = {"cl_kd_weight": "cl_lora_kd_weight"}
 _SELECTION_BENCHMARK = "official_cl_benchmark_v3"
 _DEPLOYMENT_KEYS = ("commit_sha", "tree_sha", "archive_sha256")
+_SELECTION_AXES = {
+    "model": "qwen3_4b_base",
+    "order": "order_1",
+    "seed": 42,
+}
+_SHARED_METHOD_CONFIG = {
+    "rank": 8,
+    "alpha": 32,
+    "dropout": 0.1,
+    "target_modules": ["q_proj", "v_proj"],
+}
+_SHARED_TRAINER_CONFIG = {
+    "optimizer": "adamw",
+    "epochs": 1,
+    "micro_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "learning_rate": 1e-4,
+    "beta1": 0.9,
+    "beta2": 0.999,
+    "epsilon": 1e-8,
+    "weight_decay": 0.0,
+    "precision": "bf16",
+    "scheduler": "constant",
+    "max_input_length": 512,
+}
+_SHARED_EVALUATION_CONFIG = {
+    "max_new_tokens": 50,
+    "batch_size": 4,
+    "save_predictions": True,
+    "decoding": "free_greedy",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,8 +332,34 @@ def build_validation_selection_lock(
         if method in selections:
             record = selections[method]
             metadata = candidate_metadata[(method, record.config_hash)]
+            candidates = []
+            for candidate in sorted(
+                records[method], key=lambda item: item.candidate_id
+            ):
+                candidate_source = candidate_metadata[
+                    (method, candidate.config_hash)
+                ]
+                candidates.append(
+                    {
+                        "candidate_id": candidate.candidate_id,
+                        "score": candidate.score,
+                        "split_kind": candidate.split_kind,
+                        "split_hash": candidate.split_hash,
+                        "source_run_id": candidate_source["source_run_id"],
+                        "source_config_hash": candidate.config_hash,
+                        "resolved_method_config_hash": candidate_source[
+                            "resolved_method_config_hash"
+                        ],
+                        "source_deployment_identity": candidate_source[
+                            "source_deployment_identity"
+                        ],
+                        "artifact_path": candidate.artifact_path,
+                    }
+                )
             methods[method] = {
                 **asdict(record),
+                "scores": [list(item) for item in record.scores],
+                "candidates": candidates,
                 "validation_config_hash": record.config_hash,
                 "source_config_hash": record.config_hash,
                 "validation_split_hash": record.split_hash,
@@ -319,6 +376,7 @@ def build_validation_selection_lock(
                 "source_config_hash": fixed_hash,
                 "validation_split_hash": split_hash,
                 "scores": [],
+                "candidates": [],
                 "overrides": [],
                 "resolved_method_config_hash": fixed_hash,
                 "source_run_id": "",
@@ -327,18 +385,28 @@ def build_validation_selection_lock(
                 ],
             }
     lock = {
-        "schema_version": 2,
+        "schema_version": 3,
         "source_variant": "validation_only",
         "benchmark": shared_contract["benchmark"],
         "protocol_hash": shared_contract["protocol_hash"],
         "asset_manifest_hash": shared_contract["asset_manifest_hash"],
         "validation_split": shared_contract["validation_split"],
         "validation_split_hash": split_hash,
+        "validation_axes": shared_contract["validation_axes"],
+        "shared_config": shared_contract["shared_config"],
+        "shared_config_hash": shared_contract["shared_config_hash"],
         "deployment_identity": shared_contract["deployment_identity"],
         "methods": methods,
     }
     lock["contract_hash"] = config_hash(
-        {key: value for key, value in lock.items() if key != "methods"}
+        {
+            key: value
+            for key, value in lock.items()
+            if key not in {"methods", "contract_hash", "lock_hash"}
+        }
+    )
+    lock["lock_hash"] = config_hash(
+        {key: value for key, value in lock.items() if key != "lock_hash"}
     )
     atomic_json(lock_path, lock)
     return lock
@@ -350,9 +418,12 @@ def _validation_contract(
     experiment = resolved.get("experiment", {})
     benchmark = resolved.get("benchmark", {})
     evaluation = resolved.get("evaluation", {})
+    model = resolved.get("model", {})
+    method = resolved.get("method", {})
+    trainer = resolved.get("trainer", {})
     if not all(
         isinstance(section, dict)
-        for section in (experiment, benchmark, evaluation)
+        for section in (experiment, benchmark, evaluation, model, method, trainer)
     ):
         raise ValueError("validation resolved config has invalid sections")
     benchmark_name = benchmark.get("name")
@@ -365,6 +436,21 @@ def _validation_contract(
     if protocol_hash != benchmark_name or not _is_sha256(asset_hash):
         raise ValueError("validation protocol or asset hash is invalid")
     deployment = _deployment_identity(experiment)
+    validation_axes = {
+        "model": model.get("alias"),
+        "order": benchmark.get("order"),
+        "seed": resolved.get("seed"),
+    }
+    if validation_axes != _SELECTION_AXES:
+        raise ValueError("validation axes differ from Qwen3-4B/Order-1/seed-42")
+    shared_config = _shared_config(method, trainer, evaluation)
+    expected_shared_config = {
+        "method": _SHARED_METHOD_CONFIG,
+        "trainer": _SHARED_TRAINER_CONFIG,
+        "evaluation": _SHARED_EVALUATION_CONFIG,
+    }
+    if shared_config != expected_shared_config:
+        raise ValueError("validation shared config differs from faithful v3")
     protocol = manifest.get("protocol_contract")
     if not isinstance(protocol, dict):
         raise ValueError("validation manifest protocol contract is missing")
@@ -399,7 +485,34 @@ def _validation_contract(
         "protocol_hash": protocol_hash,
         "asset_manifest_hash": asset_hash,
         "validation_split": split,
+        "validation_axes": validation_axes,
+        "shared_config": shared_config,
+        "shared_config_hash": config_hash(shared_config),
         "deployment_identity": deployment,
+    }
+
+
+def _shared_config(
+    method: dict[str, Any],
+    trainer: dict[str, Any],
+    evaluation: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "method": {
+            key: (
+                list(method.get(key, []))
+                if key == "target_modules"
+                else method.get(key)
+            )
+            for key in _SHARED_METHOD_CONFIG
+        },
+        "trainer": {
+            key: ("adamw" if key == "optimizer" else trainer.get(key))
+            for key in _SHARED_TRAINER_CONFIG
+        },
+        "evaluation": {
+            key: evaluation.get(key) for key in _SHARED_EVALUATION_CONFIG
+        },
     }
 
 
@@ -428,9 +541,64 @@ def load_deployment_identity(path: Path) -> dict[str, str]:
     if not path.is_file():
         raise FileNotFoundError(f"deployment record does not exist: {path}")
     payload = _read_json(path)
+    _verify_deployment_payload(path.parent, payload)
     identity = {key: payload.get(key) for key in _DEPLOYMENT_KEYS}
     _validate_deployment_identity(identity)
     return {key: str(identity[key]) for key in _DEPLOYMENT_KEYS}
+
+
+def _verify_deployment_payload(root: Path, payload: dict[str, Any]) -> None:
+    if payload.get("schema_version") != 1:
+        raise ValueError("deployment record must use schema 1")
+    tracked_files = payload.get("tracked_files")
+    if not isinstance(tracked_files, list) or not tracked_files:
+        raise ValueError("deployment tracked file manifest is missing")
+    expected_manifest_hash = payload.get("tracked_file_manifest_sha256")
+    actual_manifest_hash = sha256(
+        json.dumps(
+            tracked_files, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    if (
+        not _is_sha256(expected_manifest_hash)
+        or expected_manifest_hash != actual_manifest_hash
+    ):
+        raise ValueError("deployment tracked file manifest hash differs")
+    resolved_root = root.resolve()
+    seen: set[str] = set()
+    for record in tracked_files:
+        if not isinstance(record, dict):
+            raise ValueError("deployment tracked file record is invalid")
+        relative = record.get("path")
+        if not isinstance(relative, str) or relative in seen:
+            raise ValueError("deployment tracked file path is invalid or duplicated")
+        seen.add(relative)
+        portable = PurePosixPath(relative)
+        if portable.is_absolute() or not portable.parts or any(
+            part in {"", ".", ".."} for part in portable.parts
+        ):
+            raise ValueError("deployment tracked file path is unsafe")
+        target = resolved_root.joinpath(*portable.parts).resolve()
+        if not target.is_relative_to(resolved_root) or not target.is_file():
+            raise ValueError(f"deployment tracked file is missing: {relative}")
+        expected_size = record.get("size")
+        expected_sha = record.get("sha256")
+        if (
+            not isinstance(expected_size, int)
+            or expected_size < 0
+            or not _is_sha256(expected_sha)
+            or target.stat().st_size != expected_size
+            or _file_sha256(target) != expected_sha
+        ):
+            raise ValueError(f"deployment tracked file differs: {relative}")
+
+
+def _file_sha256(path: Path) -> str:
+    digest = sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def apply_deployment_identity(
@@ -457,8 +625,8 @@ def _validated_lock(
         raise FileNotFoundError(f"selection lock does not exist: {lock_path}")
     lock = _read_json(lock_path)
     methods = lock.get("methods")
-    if lock.get("schema_version") != 2:
-        raise ValueError("selection lock must use schema 2")
+    if lock.get("schema_version") != 3:
+        raise ValueError("selection lock must use schema 3")
     if not isinstance(methods, dict) or set(methods) != set(
         MAIN_SELECTION_METHODS
     ):
@@ -466,6 +634,11 @@ def _validated_lock(
             "selection lock must contain all "
             f"{len(MAIN_SELECTION_METHODS)} approved methods"
         )
+    expected_lock_hash = config_hash(
+        {key: value for key, value in lock.items() if key != "lock_hash"}
+    )
+    if lock.get("lock_hash") != expected_lock_hash:
+        raise ValueError("selection lock hash differs")
     _validate_deployment_identity(deployment_identity)
     if lock.get("deployment_identity") != deployment_identity:
         raise ValueError("selection lock deployment identity differs")
@@ -486,11 +659,23 @@ def _validated_lock(
         {
             key: value
             for key, value in lock.items()
-            if key not in {"methods", "contract_hash"}
+            if key not in {"methods", "contract_hash", "lock_hash"}
         }
     )
     if lock.get("contract_hash") != expected_contract_hash:
         raise ValueError("selection lock contract hash differs")
+    expected_shared = {
+        "method": _SHARED_METHOD_CONFIG,
+        "trainer": _SHARED_TRAINER_CONFIG,
+        "evaluation": _SHARED_EVALUATION_CONFIG,
+    }
+    if lock.get("validation_axes") != _SELECTION_AXES:
+        raise ValueError("selection lock validation axes differ")
+    if (
+        lock.get("shared_config") != expected_shared
+        or lock.get("shared_config_hash") != config_hash(expected_shared)
+    ):
+        raise ValueError("selection lock shared config differs")
     split_hash = lock.get("validation_split_hash")
     if not isinstance(split_hash, str) or not split_hash:
         raise ValueError("selection lock has no validation split hash")
@@ -516,14 +701,105 @@ def _validated_lock(
             )
             if entry.get("overrides") != expected:
                 raise ValueError(f"selected overrides are not canonical for {method}")
+            _validate_candidate_evidence(
+                method, entry, split_hash, deployment_identity
+            )
         elif entry.get("overrides") != []:
             raise ValueError(f"fixed-official method {method} cannot have overrides")
+        else:
+            _validate_fixed_selection(method, entry)
         if entry.get("source_deployment_identity") != deployment_identity:
             raise ValueError(f"selection deployment identity differs for {method}")
         if not _is_sha256(entry.get("resolved_method_config_hash")):
             raise ValueError(f"selected method config hash is invalid for {method}")
     _validate_target_cells(cells, lock)
     return lock
+
+
+def _validate_candidate_evidence(
+    method: str,
+    entry: dict[str, Any],
+    split_hash: str,
+    deployment_identity: dict[str, str],
+) -> None:
+    candidates = entry.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) != 4:
+        raise ValueError(f"candidate evidence is incomplete for {method}")
+    if any(not isinstance(item, dict) for item in candidates):
+        raise ValueError(f"candidate evidence is invalid for {method}")
+    if {str(item.get("candidate_id")) for item in candidates} != {
+        "0",
+        "1",
+        "2",
+        "3",
+    }:
+        raise ValueError(f"candidate evidence IDs are invalid for {method}")
+    records: list[CandidateResult] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        candidate_id = str(candidate.get("candidate_id"))
+        source_hash = candidate.get("source_config_hash")
+        method_hash = candidate.get("resolved_method_config_hash")
+        if (
+            not _is_sha256(source_hash)
+            or not _is_sha256(method_hash)
+            or candidate.get("source_deployment_identity") != deployment_identity
+            or not candidate.get("source_run_id")
+        ):
+            raise ValueError(f"candidate evidence metadata is invalid for {method}")
+        try:
+            score = float(candidate["score"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"candidate evidence score is invalid for {method}"
+            ) from exc
+        records.append(
+            CandidateResult(
+                candidate_id=candidate_id,
+                split_kind=str(candidate.get("split_kind", "")),
+                split_hash=str(candidate.get("split_hash", "")),
+                score=score,
+                config_hash=str(source_hash),
+                artifact_path=str(candidate.get("artifact_path", "")),
+            )
+        )
+        by_id[candidate_id] = candidate
+    selected = select_validation_candidate(records)
+    expected_scores = [list(item) for item in selected.scores]
+    winner = by_id[selected.candidate_id]
+    if (
+        entry.get("scores") != expected_scores
+        or entry.get("candidate_id") != selected.candidate_id
+        or entry.get("validation_split_hash") != split_hash
+        or entry.get("split_hash") != split_hash
+        or entry.get("config_hash") != selected.config_hash
+        or entry.get("validation_config_hash") != selected.config_hash
+        or entry.get("source_config_hash") != selected.config_hash
+        or entry.get("source_run_id") != winner["source_run_id"]
+        or entry.get("resolved_method_config_hash")
+        != winner["resolved_method_config_hash"]
+    ):
+        raise ValueError(f"candidate evidence differs from winner for {method}")
+
+
+def _validate_fixed_selection(method: str, entry: dict[str, Any]) -> None:
+    expected_hash = _fixed_method_config_hash(method)
+    if (
+        entry.get("candidate_id") != method
+        or entry.get("scores") != []
+        or entry.get("candidates") != []
+        or entry.get("source_run_id") != ""
+        or any(
+            entry.get(key) != expected_hash
+            for key in (
+                "config_hash",
+                "validation_config_hash",
+                "source_config_hash",
+                "resolved_method_config_hash",
+            )
+        )
+    ):
+        raise ValueError(f"fixed selection evidence is invalid for {method}")
 
 
 def _validate_target_cells(
@@ -561,8 +837,16 @@ def _validate_target_cells(
             cell, overrides=cell.overrides + tuple(entry["overrides"])
         )
         selected_config = compose_paper_config(selected.command().split()[4:])
-        if config_hash(asdict(selected_config.method)) != entry.get(
-            "resolved_method_config_hash"
+        for override in entry["overrides"]:
+            field, raw_value = override.removeprefix("method.").split("=", 1)
+            if getattr(selected_config.method, field) != json.loads(raw_value):
+                raise ValueError(
+                    f"selected method override differs for {cell.method}.{field}"
+                )
+        if (
+            selected_config.experiment.variant != "fixed_total_rank"
+            and config_hash(asdict(selected_config.method))
+            != entry.get("resolved_method_config_hash")
         ):
             raise ValueError(f"selected method config differs for {cell.method}")
 
@@ -575,7 +859,7 @@ def apply_validation_selection_lock(
 ) -> tuple["ExperimentCell", ...]:
     lock = _validated_lock(lock_path, cells, deployment_identity)
     methods = lock["methods"]
-    lock_hash = config_hash(lock)
+    lock_hash = str(lock["lock_hash"])
     selected: list[ExperimentCell] = []
     for cell in cells:
         if cell.method not in methods:
