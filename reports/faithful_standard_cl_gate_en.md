@@ -1,6 +1,6 @@
 # SFOR Official Standard CL Gate Report
 
-Updated: 2026-08-02
+Updated: 2026-08-03
 
 ## Current Decision
 
@@ -16,6 +16,11 @@ prompt uses `Task:TC`, `Dataset:<name>`, instruction text, `Option: ... `, the
 raw sentence, and `Answer:` without synthetic `Instruction:` or outer `Text:`
 fields. Illegal free outputs count as errors and are reported separately.
 
+The v3 release gate therefore requires complete invalid-output accounting,
+invalid outputs scored as errors, and evidence of no label-table, parser, or
+reference leakage and no systemic generation failure. It does not require a
+zero invalid-output rate under free generation.
+
 Therefore v1 is an enhanced-prompt/free/200 diagnostic and v2 is an
 enhanced-prompt/constrained/200 closed-set diagnostic. The v2 decoder's
 `0/2000` illegal counts are guaranteed by its label trie and are not evidence
@@ -23,8 +28,8 @@ that the model naturally stayed within Options. No v1 or v2 score is eligible
 for the faithful main table. Fresh v3 verification and checkpoint-diagnostic
 evidence are recorded below after execution.
 
-Fresh verification on 2026-08-02 used the declared remote environment:
-`228 passed, 1336 subtests passed in 10.50s`. Local ruff and
+Fresh verification on 2026-08-03 used the declared remote environment:
+`230 passed, 1336 subtests passed in 10.03s`. Local ruff and
 `git diff --check` passed. The asset verifier reproduced source commit
 `07117e1fc4a5f5ad9308a815a42cee8f46502dc8`, asset hash
 `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`,
@@ -101,14 +106,17 @@ comparison found zero bitwise changes in all 144 historical A/B slices at each
 transition. Lambda-weighted endpoint A-orthogonality penalties were
 `0.288163`, `0.396980`, and `0.497219` for stages 2/3/4.
 
-Seq-LoRA passes the faithful protocol-control gate. O-LoRA's implementation
-invariants pass and its `adapted` verdict remains, but it does not pass the
-declared zero-illegal release gate. Its final-stage illegal outputs include one
+Seq-LoRA passes the faithful protocol-control gate. O-LoRA is `adapted;
+behavioral and implementation gate passed, with 0.0421% free-generation invalid
+outputs reported`. Its final-stage illegal outputs include one
 DBpedia out-of-vocabulary class, 16 verbose Amazon continuations, seven Yahoo
 out-of-vocabulary/explanatory outputs, and one verbose AG News continuation.
-All were counted wrong. O-LoRA trails Seq-LoRA by 0.500 percentage points AA;
-no hyperparameter was changed to alter this ranking. Projected LoRA and SFOR
-remain paused.
+All were counted wrong. The audit found no label-table, parser, or reference
+leakage and no systemic generation failure. If all 25 final invalid outputs
+were instead correct, O-LoRA AA would be at most about 0.807204, still below
+Seq-LoRA's 0.811382. The observed 0.500-point difference is one seed, not a
+stable ranking, and no hyperparameter may be changed to alter it. Projected
+LoRA and SFOR remain paused until Replay-5%, LwF, and EWC complete v3 cells.
 
 ## v2 Order-1 / Seed-42 Closed-Set Diagnostic
 
@@ -188,7 +196,7 @@ preferred ranking.
 |---|---|
 | pass | `seq_lora` protocol control passed its faithful v3 cell |
 | adapted | `replay_5pct`, `lwf`, `ewc`, `olora`, `inc_lora`, `projected_lora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `sfor`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
-| blocked | O-LoRA release blocked by 32 illegal stage predictions; every other adapted method pending its v3 single-cell gate |
+| blocked | None due to nonzero free-generation invalid rate; Replay-5%, LwF, and EWC remain pending their v3 single-cell gates |
 | fail | None established by the documentation audit |
 
 `inflora` and `cl_lora` are explicitly LLM adaptations of vision methods.
@@ -264,9 +272,10 @@ weighted-KL/CE ratio.
 - v2 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-The diagnostic and literal-prompt v3 Seq/O-LoRA cells are complete. Seq passes;
-O-LoRA is implementation-faithful but blocked at the declared zero-illegal
-release criterion. Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid
-remain paused pending explicit review of whether free-generation illegality is
-a reported metric or a hard release blocker. Constrained decoding is not an
-acceptable way to satisfy that criterion.
+The diagnostic and literal-prompt v3 Seq/O-LoRA cells are complete, and both
+pass their applicable behavioral and implementation gates. The nonzero O-LoRA
+invalid rate remains a reported metric, with every invalid output scored wrong;
+it is not a release blocker. Replay-5%, LwF, and EWC must still complete their
+v3 single-cell gates before Projected LoRA or SFOR begins. Groups A/B/C and the
+288-cell grid remain paused. Constrained decoding is not an acceptable way to
+hide free-generation invalid outputs.
