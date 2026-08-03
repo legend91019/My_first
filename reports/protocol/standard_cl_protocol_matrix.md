@@ -5,8 +5,9 @@ Version: `official_cl_benchmark_v3`
 Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
 
 Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA, Replay-5%,
-and O-LoRA faithful cells passed their behavioral and implementation gates.
-LwF and EWC still require v3 cells before the five-method anchor closes.
+LwF, and O-LoRA faithful cells passed their applicable protocol and
+implementation gates. EWC still requires a v3 cell before the five-method
+anchor closes.
 Groups A/B/C and the 288-cell grid are not released.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
@@ -91,8 +92,14 @@ must not trigger hyperparameter changes. Replay-5% also passed its v3 gate with
 invalid free-generation output among 76,000 predictions was reported and
 counted wrong. The exact replacement budgets were `0/250/500/200`, total
 training remained 29,000 examples and 3,625 steps, and all checkpoint/runtime
-tensors were finite. Group A remains paused because the LwF and EWC v3 anchor
-cells are not complete.
+tensors were finite. LwF passed its implementation/protocol gate with
+`AA=0.788980`, `LA=0.792500`, `BWT=-0.004693`, and `FM=0.004912`; it used the
+exact `0/5000/10000/4000` teacher-forward budget and all KL/loss identities and
+tensors were finite. Its 332/76,000 invalid outputs were counted wrong and
+reported. Of these, 298 were final AG News predictions of `Science` instead of
+the official full option `Science or Technology`: a method-specific class-prefix
+collapse, not a parser, label-table, reference-leakage, or decoding failure.
+Group A remains paused because the EWC v3 anchor cell is not complete.
 
 ## Official Asset Lock / 官方数据锁
 
