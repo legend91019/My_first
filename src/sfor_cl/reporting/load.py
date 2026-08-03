@@ -24,6 +24,8 @@ def _config_axes(config: dict[str, Any]) -> dict[str, Any]:
         "epochs": config["trainer"]["epochs"],
         "variant": variant,
         "cell_id": experiment.get("cell_id", ""),
+        "protocol_hash": experiment.get("protocol_hash", ""),
+        "asset_manifest_hash": experiment.get("asset_manifest_hash", ""),
     }
 
 
@@ -44,6 +46,7 @@ def load_runs(root: Path) -> list[dict[str, Any]]:
         rows.append(
             {
                 "run_id": run_root.name,
+                "status": manifest["status"],
                 **_config_axes(config),
                 **summary,
                 "provenance": manifest.get("provenance", {}),

@@ -1,6 +1,8 @@
+import copy
 import unittest
 
 from sfor_cl.methods.provenance import MAIN_PROVENANCE
+from sfor_cl.reporting import revision as revision_reporting
 from sfor_cl.reporting.revision import (
     MAIN_TABLE_METHODS,
     attach_intransigence,
@@ -9,6 +11,127 @@ from sfor_cl.reporting.revision import (
 
 
 class RevisionReportingTest(unittest.TestCase):
+    @staticmethod
+    def _complete_main_cells() -> list[dict[str, object]]:
+        provenance = MAIN_PROVENANCE["seq_lora"]
+        rows: list[dict[str, object]] = []
+        for order_index, order in enumerate(("order_1", "order_2", "order_3")):
+            for seed_index, seed in enumerate((42, 2026, 38)):
+                base = 0.5 + order_index * 0.1 + seed_index * 0.01
+                rows.append(
+                    {
+                        "status": "complete",
+                        "run_id": f"seq-{order}-{seed}",
+                        "model": "qwen3_4b_base",
+                        "benchmark": "official_cl_benchmark_v3",
+                        "method": "seq_lora",
+                        "order": order,
+                        "seed": seed,
+                        "protocol_hash": "official_cl_benchmark_v3",
+                        "asset_manifest_hash": "a" * 64,
+                        "aa": base,
+                        "la": base + 0.02,
+                        "bwt": -base / 10,
+                        "fm": base / 10,
+                        "invalid_count": seed_index,
+                        "invalid_rate": seed_index / 30_400,
+                        "task_score_matrix": [
+                            [base, None, None, None],
+                            [base, base, None, None],
+                            [base, base, base, None],
+                            [base, base, base, base],
+                        ],
+                        "provenance": {
+                            "label": provenance.label,
+                            "repository": provenance.repository,
+                            "commit": provenance.commit,
+                            "adaptation": provenance.adaptation,
+                            "omissions": provenance.omissions,
+                        },
+                        "protocol": {
+                            "tasks": [
+                                {
+                                    "wall_time_seconds": 10.0,
+                                    "peak_allocated_bytes": 2**30,
+                                    "peak_reserved_bytes": 2 * 2**30,
+                                    "planned_steps": 100,
+                                    "executed_steps": 100,
+                                    "trainable_parameters": 100,
+                                    "stored_parameters": 100 * (task + 1),
+                                    "training_examples": (10_000, 5_000, 10_000, 4_000)[
+                                        task
+                                    ],
+                                    "replay_replacements": 0,
+                                    "fisher_examples": 0,
+                                    "auxiliary_forwards": 0,
+                                    "svd_count": 0,
+                                    "method_resources": {},
+                                }
+                                for task in range(4)
+                            ]
+                        },
+                        "resource_costs": {
+                            "hardware": {
+                                "gpu_name": "NVIDIA A100-SXM4-80GB",
+                                "gpu_count": 1,
+                                "gpu_total_bytes": 80 * 2**30,
+                                "cuda_visible_devices": "0",
+                                "precision": "bf16",
+                            },
+                            "evaluation": [{"wall_time_seconds": 20.0}],
+                        },
+                    }
+                )
+        return rows
+
+    def test_main_table_aggregates_three_seeds_inside_each_order(self) -> None:
+        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        self.assertIsNotNone(aggregate)
+
+        result = aggregate(self._complete_main_cells())
+
+        self.assertEqual(len(result), 1)
+        row = result[0]
+        self.assertAlmostEqual(row["orders"]["order_1"]["aa"]["mean"], 0.51)
+        self.assertAlmostEqual(row["orders"]["order_1"]["aa"]["std"], 0.01)
+        self.assertAlmostEqual(row["orders"]["order_2"]["aa"]["mean"], 0.61)
+        self.assertAlmostEqual(row["orders"]["order_3"]["aa"]["mean"], 0.71)
+        self.assertAlmostEqual(row["avg"]["aa"], 0.61)
+        self.assertEqual(row["orders"]["order_1"]["n"], 3)
+        self.assertEqual(len(row["cells"]), 9)
+
+    def test_main_table_rejects_incomplete_duplicate_or_mixed_cells(self) -> None:
+        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        self.assertIsNotNone(aggregate)
+        rows = self._complete_main_cells()
+
+        with self.assertRaisesRegex(ValueError, "seed"):
+            aggregate(rows[:-1])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            aggregate([*rows, copy.deepcopy(rows[0])])
+        mixed = copy.deepcopy(rows)
+        mixed[-1]["asset_manifest_hash"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "contract"):
+            aggregate(mixed)
+
+    def test_main_table_rejects_nonfinite_matrix_and_resource_gaps(self) -> None:
+        aggregate = getattr(revision_reporting, "aggregate_main_table", None)
+        self.assertIsNotNone(aggregate)
+        rows = self._complete_main_cells()
+
+        nonfinite = copy.deepcopy(rows)
+        nonfinite[0]["aa"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "finite"):
+            aggregate(nonfinite)
+        matrix = copy.deepcopy(rows)
+        matrix[0]["task_score_matrix"][3][0] = None
+        with self.assertRaisesRegex(ValueError, "matrix"):
+            aggregate(matrix)
+        resources = copy.deepcopy(rows)
+        del resources[0]["protocol"]["tasks"][0]["executed_steps"]
+        with self.assertRaisesRegex(ValueError, "resource"):
+            aggregate(resources)
+
     def test_main_table_covers_all_sixteen_audited_methods(self) -> None:
         self.assertEqual(len(MAIN_TABLE_METHODS), 16)
         self.assertEqual(
