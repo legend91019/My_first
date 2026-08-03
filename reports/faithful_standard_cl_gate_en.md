@@ -60,6 +60,56 @@ small prefix (`History` three times and `Pets` once). The full-test accuracy is
 4.355 points. The diagnostic therefore confirms a material sample-size effect
 and demonstrates why legality must be observed under free generation.
 
+## v3 Order-1 / Seed-42 Faithful Gate Results
+
+Both cells use the literal official prompt, free greedy generation, normalized
+whole-string exact match, and all 7,600 test rows per task. These remain
+single-seed gate cells, not order aggregates or main-table results.
+
+| Method | AA | LA | BWT | FM | Illegal (all stages) | Illegal (final matrix) | Cell wall |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Seq-LoRA | 0.811382 | 0.823224 | -0.015789 | 0.015789 | 0/76,000 | 0/30,400 | 5,499.2s |
+| O-LoRA | 0.806382 | 0.819342 | -0.017281 | 0.017325 | 32/76,000 | 25/30,400 | 5,839.0s |
+
+```text
+seq_lora
+[0.988947]
+[0.988684, 0.638816]
+[0.977895, 0.601053, 0.757763]
+[0.980526, 0.619474, 0.738158, 0.907368]
+
+olora
+[0.987368]
+[0.987500, 0.633289]
+[0.983947, 0.567368, 0.750526]
+[0.987105, 0.609079, 0.723158, 0.906184]
+```
+
+Both cells used 29,000 training examples and 3,625 optimizer steps, split as
+`10000/5000/10000/4000` examples and `1250/625/1250/500` steps. Seq-LoRA
+training wall was 2,566.31s and its four cumulative evaluation walls summed to
+2,917.46s; peak allocated/reserved memory was
+59,643,126,272/70,380,421,120 bytes. O-LoRA training wall was 2,879.07s and
+evaluation walls summed to 2,943.78s; peak memory was
+59,808,276,992/70,617,399,296 bytes. Every loss, checkpoint tensor, and Adam
+state was finite.
+
+O-LoRA capacity grew exactly
+`2,949,120 -> 5,898,240 -> 8,847,360 -> 11,796,480` stored parameters, with
+1/2/3/4 rank-8 spans in all 72 Q/V layers. Independent adjacent-checkpoint
+comparison found zero bitwise changes in all 144 historical A/B slices at each
+transition. Lambda-weighted endpoint A-orthogonality penalties were
+`0.288163`, `0.396980`, and `0.497219` for stages 2/3/4.
+
+Seq-LoRA passes the faithful protocol-control gate. O-LoRA's implementation
+invariants pass and its `adapted` verdict remains, but it does not pass the
+declared zero-illegal release gate. Its final-stage illegal outputs include one
+DBpedia out-of-vocabulary class, 16 verbose Amazon continuations, seven Yahoo
+out-of-vocabulary/explanatory outputs, and one verbose AG News continuation.
+All were counted wrong. O-LoRA trails Seq-LoRA by 0.500 percentage points AA;
+no hyperparameter was changed to alter this ranking. Projected LoRA and SFOR
+remain paused.
+
 ## v2 Order-1 / Seed-42 Closed-Set Diagnostic
 
 These are historical constrained-decoding, 200-row-per-task diagnostics. They
@@ -136,9 +186,9 @@ preferred ranking.
 
 | Verdict | Methods |
 |---|---|
-| pass | None at the faithful v3 empirical gate yet |
+| pass | `seq_lora` protocol control passed its faithful v3 cell |
 | adapted | `replay_5pct`, `lwf`, `ewc`, `olora`, `inc_lora`, `projected_lora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `sfor`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
-| blocked | `seq_lora` protocol control pending v3 retraining; every adapted method pending its v3 single-cell gate |
+| blocked | O-LoRA release blocked by 32 illegal stage predictions; every other adapted method pending its v3 single-cell gate |
 | fail | None established by the documentation audit |
 
 `inflora` and `cl_lora` are explicitly LLM adaptations of vision methods.
@@ -199,6 +249,10 @@ weighted-KL/CE ratio.
 - checkpoint diagnostic root: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics`
 - completed checkpoint diagnostic: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3_diagnostics/faithful_standard_cl_v2-s42-add2b19141-4ae1c9f4fae7`
 - checkpoint diagnostic log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_v2_checkpoint_3way_20260802T230834+0800.log`
+- v3 Seq run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-3ed9f454fb`
+- v3 Seq log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_qwen3_4b_order1_seed42_20260802T233237+0800.log`
+- v3 O-LoRA run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-ad15019e4c`
+- v3 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/olora_qwen3_4b_order1_seed42_20260803T080205+0800.log`
 - v2 Seq run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -210,8 +264,9 @@ weighted-KL/CE ratio.
 - v2 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-The next operation is evaluation-only: restore the existing v2 Seq-LoRA final
-checkpoint and compare `200 constrained`, `200 free`, and `7600 free` with the
-same enhanced prompt. If those outputs audit cleanly, retrain literal-prompt
-v3 Seq-LoRA on Qwen3-4B/Order-1/seed-42, followed by v3 O-LoRA only after Seq
-passes. Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid remain paused.
+The diagnostic and literal-prompt v3 Seq/O-LoRA cells are complete. Seq passes;
+O-LoRA is implementation-faithful but blocked at the declared zero-illegal
+release criterion. Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid
+remain paused pending explicit review of whether free-generation illegality is
+a reported metric or a hard release blocker. Constrained decoding is not an
+acceptable way to satisfy that criterion.

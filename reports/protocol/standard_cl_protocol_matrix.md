@@ -4,8 +4,9 @@ Version: `official_cl_benchmark_v3`
 
 Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
 
-Status: protocol repaired and code-tested; the faithful Qwen3-4B empirical gate
-has not passed yet. Groups A/B/C and the 288-cell grid are not released.
+Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA faithful cell
+passed; O-LoRA implementation invariants passed but its zero-illegal release
+gate did not. Groups A/B/C and the 288-cell grid are not released.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
 
@@ -63,8 +64,18 @@ passed. An evaluation-only restore of the v2 Seq-LoRA checkpoint found
 The complete test produced four illegal Yahoo outputs among 30,400 predictions,
 all counted wrong. Thus the 200-row prefix materially changes accuracy and can
 hide illegal free outputs even when constrained/free happen to agree on that
-prefix. Literal-prompt v3 Seq-LoRA and O-LoRA retraining remain the empirical
-release gate.
+prefix. Literal-prompt v3 Seq-LoRA and O-LoRA retraining were the next empirical
+release gate; their completed results follow.
+
+The v3 Qwen3-4B/Order-1/seed-42 cells are now complete. Seq-LoRA reports
+`AA=0.811382`, `LA=0.823224`, `BWT=-0.015789`, `FM=0.015789`, and zero illegal
+outputs among 76,000 stage predictions. O-LoRA reports `AA=0.806382`,
+`LA=0.819342`, `BWT=-0.017281`, `FM=0.017325`, and 32 illegal outputs among
+76,000 stage predictions (25/30,400 in the final matrix). O-LoRA's 72-layer
+rank-8 block growth, historical A/B bitwise freezing, finite checkpoints, and
+lambda-weighted endpoint penalties all passed. The nonzero free-generation
+illegal rate is reported as model behavior and blocks Group A under the current
+hard-zero release criterion; constrained decoding is not used to erase it.
 
 ## Official Asset Lock / 官方数据锁
 

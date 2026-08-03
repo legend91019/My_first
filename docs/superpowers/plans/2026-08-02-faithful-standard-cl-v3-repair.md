@@ -62,6 +62,6 @@
 
 **Files:** new `runs/faithful_standard_cl_v3` and `logs/faithful_standard_cl_v3` runtime outputs only
 
-- [ ] Run v3 Seq-LoRA on GPU 3 and audit the full four-stage matrix.
-- [ ] If Seq-LoRA passes, run v3 O-LoRA and audit it identically.
-- [ ] Keep Projected LoRA and SFOR paused pending explicit review of both cells.
+- [x] Run v3 Seq-LoRA on GPU 3 and audit the full four-stage matrix.
+- [x] If Seq-LoRA passes, run v3 O-LoRA and audit it identically.
+- [x] Keep Projected LoRA and SFOR paused pending explicit review of both cells.
