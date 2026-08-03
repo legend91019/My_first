@@ -67,13 +67,14 @@ and demonstrates why legality must be observed under free generation.
 
 ## v3 Order-1 / Seed-42 Faithful Gate Results
 
-Both cells use the literal official prompt, free greedy generation, normalized
+All completed cells use the literal official prompt, free greedy generation, normalized
 whole-string exact match, and all 7,600 test rows per task. These remain
 single-seed gate cells, not order aggregates or main-table results.
 
 | Method | AA | LA | BWT | FM | Illegal (all stages) | Illegal (final matrix) | Cell wall |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Seq-LoRA | 0.811382 | 0.823224 | -0.015789 | 0.015789 | 0/76,000 | 0/30,400 | 5,499.2s |
+| Replay-5% | 0.813158 | 0.821086 | -0.010570 | 0.010570 | 1/76,000 | 1/30,400 | 5,467.2s |
 | O-LoRA | 0.806382 | 0.819342 | -0.017281 | 0.017325 | 32/76,000 | 25/30,400 | 5,839.0s |
 
 ```text
@@ -83,6 +84,12 @@ seq_lora
 [0.977895, 0.601053, 0.757763]
 [0.980526, 0.619474, 0.738158, 0.907368]
 
+replay_5pct
+[0.989211]
+[0.987763, 0.636711]
+[0.984868, 0.599211, 0.754474]
+[0.985395, 0.609605, 0.753684, 0.903947]
+
 olora
 [0.987368]
 [0.987500, 0.633289]
@@ -90,13 +97,15 @@ olora
 [0.987105, 0.609079, 0.723158, 0.906184]
 ```
 
-Both cells used 29,000 training examples and 3,625 optimizer steps, split as
+All completed cells used 29,000 training examples and 3,625 optimizer steps, split as
 `10000/5000/10000/4000` examples and `1250/625/1250/500` steps. Seq-LoRA
 training wall was 2,566.31s and its four cumulative evaluation walls summed to
 2,917.46s; peak allocated/reserved memory was
 59,643,126,272/70,380,421,120 bytes. O-LoRA training wall was 2,879.07s and
 evaluation walls summed to 2,943.78s; peak memory was
-59,808,276,992/70,617,399,296 bytes. Every loss, checkpoint tensor, and Adam
+59,808,276,992/70,617,399,296 bytes. Replay training wall was 2,555.61s,
+evaluation walls summed to 2,898.90s, and cell wall was 5,467.2s; peak memory
+was 59,643,126,272/70,380,421,120 bytes. Every loss, checkpoint tensor, and Adam
 state was finite.
 
 O-LoRA capacity grew exactly
@@ -115,8 +124,12 @@ All were counted wrong. The audit found no label-table, parser, or reference
 leakage and no systemic generation failure. If all 25 final invalid outputs
 were instead correct, O-LoRA AA would be at most about 0.807204, still below
 Seq-LoRA's 0.811382. The observed 0.500-point difference is one seed, not a
-stable ranking, and no hyperparameter may be changed to alter it. Projected
-LoRA and SFOR remain paused until Replay-5%, LwF, and EWC complete v3 cells.
+stable ranking, and no hyperparameter may be changed to alter it. Replay-5%
+also passes its adapted behavioral/implementation gate. Its exact replacement
+budgets were `0/250/500/200`, its final reservoir held 500 records after 29,000
+seen rows, and its sole invalid output was a verbose AG News continuation that
+was counted wrong. Projected LoRA and SFOR remain paused until LwF and EWC
+complete v3 cells.
 
 ## v2 Order-1 / Seed-42 Closed-Set Diagnostic
 
@@ -196,7 +209,7 @@ preferred ranking.
 |---|---|
 | pass | `seq_lora` protocol control passed its faithful v3 cell |
 | adapted | `replay_5pct`, `lwf`, `ewc`, `olora`, `inc_lora`, `projected_lora`, `n_lora`, `sd_lora`, `inflora`, `cl_lora`, `gorp`, `sfor`, `mature_sfor`, `olora_bsr`, `sd_lora_bsr` |
-| blocked | None due to nonzero free-generation invalid rate; Replay-5%, LwF, and EWC remain pending their v3 single-cell gates |
+| blocked | None due to nonzero free-generation invalid rate; LwF and EWC remain pending their v3 single-cell gates |
 | fail | None established by the documentation audit |
 
 `inflora` and `cl_lora` are explicitly LLM adaptations of vision methods.
@@ -261,6 +274,8 @@ weighted-KL/CE ratio.
 - v3 Seq log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_qwen3_4b_order1_seed42_20260802T233237+0800.log`
 - v3 O-LoRA run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-ad15019e4c`
 - v3 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/olora_qwen3_4b_order1_seed42_20260803T080205+0800.log`
+- v3 Replay run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-03e161f36a`
+- v3 Replay log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/replay_5pct_qwen3_4b_order1_seed42_20260803T100757+0800.log`
 - v2 Seq run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run: `/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -272,10 +287,10 @@ weighted-KL/CE ratio.
 - v2 EWC log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log: `/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-The diagnostic and literal-prompt v3 Seq/O-LoRA cells are complete, and both
-pass their applicable behavioral and implementation gates. The nonzero O-LoRA
+The diagnostic and literal-prompt v3 Seq/Replay/O-LoRA cells are complete, and
+all pass their applicable behavioral and implementation gates. The nonzero O-LoRA
 invalid rate remains a reported metric, with every invalid output scored wrong;
-it is not a release blocker. Replay-5%, LwF, and EWC must still complete their
-v3 single-cell gates before Projected LoRA or SFOR begins. Groups A/B/C and the
+it is not a release blocker. LwF and EWC must still complete their v3
+single-cell gates before Projected LoRA or SFOR begins. Groups A/B/C and the
 288-cell grid remain paused. Constrained decoding is not an acceptable way to
 hide free-generation invalid outputs.

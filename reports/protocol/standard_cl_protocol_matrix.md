@@ -4,9 +4,9 @@ Version: `official_cl_benchmark_v3`
 
 Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b`
 
-Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA and O-LoRA
-faithful cells passed their behavioral and implementation gates. Replay-5%,
-LwF, and EWC still require v3 cells before the five-method anchor closes.
+Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA, Replay-5%,
+and O-LoRA faithful cells passed their behavioral and implementation gates.
+LwF and EWC still require v3 cells before the five-method anchor closes.
 Groups A/B/C and the 288-cell grid are not released.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
@@ -86,8 +86,13 @@ stages and 25/30,400 (0.0822%) in the final matrix. It does not block O-LoRA;
 constrained decoding is not used to erase it. Even if every final invalid
 output were corrected, AA would be at most about 0.807204 and would remain
 below Seq-LoRA's 0.811382. This one-seed difference is not a stable ranking and
-must not trigger hyperparameter changes. Group A remains paused because the
-Replay-5%, LwF, and EWC v3 anchor cells are not complete.
+must not trigger hyperparameter changes. Replay-5% also passed its v3 gate with
+`AA=0.813158`, `LA=0.821086`, `BWT=-0.010570`, and `FM=0.010570`. Its one
+invalid free-generation output among 76,000 predictions was reported and
+counted wrong. The exact replacement budgets were `0/250/500/200`, total
+training remained 29,000 examples and 3,625 steps, and all checkpoint/runtime
+tensors were finite. Group A remains paused because the LwF and EWC v3 anchor
+cells are not complete.
 
 ## Official Asset Lock / 官方数据锁
 

@@ -59,12 +59,13 @@ Amazon 单任务偏移 4.355 个百分点。这同时证实测试规模效应具
 
 ## v3 Order-1 / seed-42 faithful 门禁结果
 
-两个 cell 均使用官方字面 prompt、自由 greedy、标准化整串 exact match，并对
+所有已完成 cell 均使用官方字面 prompt、自由 greedy、标准化整串 exact match，并对
 每任务全部 7,600 条 test 评估。以下仍是单 seed 门禁，不是 order 聚合或主表。
 
 | 方法 | AA | LA | BWT | FM | 非法（全部阶段） | 非法（最终矩阵） | Cell wall |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Seq-LoRA | 0.811382 | 0.823224 | -0.015789 | 0.015789 | 0/76,000 | 0/30,400 | 5,499.2s |
+| Replay-5% | 0.813158 | 0.821086 | -0.010570 | 0.010570 | 1/76,000 | 1/30,400 | 5,467.2s |
 | O-LoRA | 0.806382 | 0.819342 | -0.017281 | 0.017325 | 32/76,000 | 25/30,400 | 5,839.0s |
 
 ```text
@@ -74,6 +75,12 @@ seq_lora
 [0.977895, 0.601053, 0.757763]
 [0.980526, 0.619474, 0.738158, 0.907368]
 
+replay_5pct
+[0.989211]
+[0.987763, 0.636711]
+[0.984868, 0.599211, 0.754474]
+[0.985395, 0.609605, 0.753684, 0.903947]
+
 olora
 [0.987368]
 [0.987500, 0.633289]
@@ -81,12 +88,14 @@ olora
 [0.987105, 0.609079, 0.723158, 0.906184]
 ```
 
-两个 cell 都训练 29,000 个样本、执行 3,625 optimizer steps，阶段拆分为
+所有已完成 cell 都训练 29,000 个样本、执行 3,625 optimizer steps，阶段拆分为
 `10000/5000/10000/4000` 样本与 `1250/625/1250/500` steps。Seq-LoRA
 训练 wall 为 2,566.31 秒，四次累计评估 wall 合计 2,917.46 秒，峰值
 allocated/reserved 为 59,643,126,272/70,380,421,120 bytes。O-LoRA 训练 wall
 为 2,879.07 秒，评估合计 2,943.78 秒，峰值为
-59,808,276,992/70,617,399,296 bytes。所有 loss、checkpoint tensor 与 Adam
+59,808,276,992/70,617,399,296 bytes。Replay 训练 wall 为 2,555.61 秒，评估
+合计 2,898.90 秒，cell wall 为 5,467.2 秒，峰值为
+59,643,126,272/70,380,421,120 bytes。所有 loss、checkpoint tensor 与 Adam
 state 均有限。
 
 O-LoRA stored capacity 精确按
@@ -102,8 +111,10 @@ Seq-LoRA 通过 faithful 协议对照门禁。O-LoRA verdict 为
 一个 AG News 冗长续写，全部计错。审计未发现标签表、parser、reference 泄漏或
 系统性生成故障。即使最终 25 个非法输出全部改为正确，O-LoRA AA 也最多约为
 0.807204，仍低于 Seq-LoRA 的 0.811382。当前 0.500 个百分点差异只有一个 seed，
-不能视为稳定排名，也不得据此调参。Replay-5%、LwF、EWC 的 v3 cell 完成前，
-Projected LoRA 与 SFOR 继续暂停。
+不能视为稳定排名，也不得据此调参。Replay-5% 的 adapted 行为/实现门禁同样
+通过；replacement 精确为 `0/250/500/200`，最终 reservoir 在见过 29,000 条后
+保留 500 条，唯一非法输出是 AG News 冗长续写且已计错。LwF、EWC 的 v3 cell
+完成前，Projected LoRA 与 SFOR 继续暂停。
 
 ## v2 Order-1 / seed-42 闭集诊断结果
 
@@ -178,7 +189,7 @@ O-LoRA 每个任务精确增加一个 rank-8 Q/V block；stored parameter 容量
 |---|---|
 | pass | `seq_lora` 协议对照通过 faithful v3 cell |
 | adapted | `replay_5pct`、`lwf`、`ewc`、`olora`、`inc_lora`、`projected_lora`、`n_lora`、`sd_lora`、`inflora`、`cl_lora`、`gorp`、`sfor`、`mature_sfor`、`olora_bsr`、`sd_lora_bsr` |
-| blocked | 不因自由生成非法率阻塞任何方法；Replay-5%、LwF、EWC 仍等待各自 v3 单 cell 门禁 |
+| blocked | 不因自由生成非法率阻塞任何方法；LwF、EWC 仍等待各自 v3 单 cell 门禁 |
 | fail | 文档审计尚未确认任何方法为 fail |
 
 `inflora` 和 `cl_lora` 已明确标为视觉方法的 LLM adaptation。
@@ -242,6 +253,8 @@ v2 已增加每阶段 raw KL、weighted KL、总 loss 和 weighted-KL/CE 比值�
 - v3 Seq log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/seq_lora_qwen3_4b_order1_seed42_20260802T233237+0800.log`
 - v3 O-LoRA run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-ad15019e4c`
 - v3 O-LoRA log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/olora_qwen3_4b_order1_seed42_20260803T080205+0800.log`
+- v3 Replay run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v3/faithful_standard_cl_v3-s42-03e161f36a`
+- v3 Replay log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v3/replay_5pct_qwen3_4b_order1_seed42_20260803T100757+0800.log`
 - v2 Seq run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-add2b19141`
 - v2 Replay run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-b8191ab54b`
 - v2 LwF run：`/home/znsoft/my_first_formal_repo_faithful_v1/runs/faithful_standard_cl_v2/faithful_standard_cl_v2-s42-808fa21373`
@@ -253,8 +266,8 @@ v2 已增加每阶段 raw KL、weighted KL、总 loss 和 weighted-KL/CE 比值�
 - v2 EWC log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/ewc_qwen3_4b_order1_seed42_eosfix1.log`
 - v2 O-LoRA log：`/home/znsoft/my_first_formal_repo_faithful_v1/logs/faithful_standard_cl_v2/olora_qwen3_4b_order1_seed42_eosfix1.log`
 
-三路诊断与字面 prompt v3 Seq/O-LoRA cell 均已完成，两者各自的行为和实现门禁
-均通过。O-LoRA 的非零非法率作为报告指标保留，所有非法输出均计错，不构成放行
-阻塞。Replay-5%、LwF、EWC 仍须依次完成 v3 单 cell，之后才能开始 Projected
+三路诊断与字面 prompt v3 Seq/Replay/O-LoRA cell 均已完成，三者各自的行为和
+实现门禁均通过。非零非法率作为报告指标保留，所有非法输出均计错，不构成放行
+阻塞。LwF、EWC 仍须依次完成 v3 单 cell，之后才能开始 Projected
 LoRA 与 SFOR。组 A/B/C 和 288-cell 网格继续暂停；不得用约束解码隐藏自由生成
 的非法输出。
