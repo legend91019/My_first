@@ -409,7 +409,10 @@ def _load_splits(
     test_rows: dict[str, Any] = {}
     validation_tasks: list[tuple[str, tuple[int, ...]]] = []
     content_assets: dict[str, Any] = {}
-    if config.experiment.variant in {"main_outcomes", "fixed_total_rank"}:
+    if (
+        config.benchmark.name not in OFFICIAL_BENCHMARKS
+        and config.experiment.variant in {"main_outcomes", "fixed_total_rank"}
+    ):
         content_assets = json.loads(
             Path("data/content_lock.json").read_text(encoding="utf-8")
         )["assets"]

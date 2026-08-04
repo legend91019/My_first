@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.data.formatters import format_task, tokenize_official_prompt
@@ -11,6 +12,7 @@ from sfor_cl.data.official import (
     OFFICIAL_TASK_SPECS,
     load_official_rows,
 )
+from sfor_cl.training import runner
 
 
 def test_official_orders_use_semantic_task_names_and_labels() -> None:
@@ -77,6 +79,36 @@ def test_v3_uses_literal_prompt_free_generation_and_full_test_sets() -> None:
     assert config.experiment.name == "faithful_standard_cl_v3"
     assert config.experiment.output_root == "runs/faithful_standard_cl_v3"
     assert config.experiment.protocol_hash == OFFICIAL_BENCHMARK_V3
+
+
+def test_v3_main_splits_do_not_require_legacy_prepared_data_lock(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = compose_paper_config(
+        [
+            "experiment=revision/main",
+            f"benchmark={OFFICIAL_BENCHMARK_V3}",
+            "model=qwen3_4b_base",
+            "method=seq_lora",
+            "benchmark.order=order_1",
+            "experiment.variant=main_outcomes",
+        ]
+    )
+    labels = {task.name: task.labels[0] for task in config.benchmark.tasks}
+
+    def official_rows(_root, task: str, _split: str, _limit: int):
+        return [{"label": labels[task], "sentence": f"{task} example"}]
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "load_official_rows", official_rows)
+
+    train, test, validation = runner._load_splits(
+        config, SimpleNamespace(pad_token_id=0)
+    )
+
+    assert tuple(train) == tuple(task.name for task in config.benchmark.tasks)
+    assert tuple(test) == tuple(task.name for task in config.benchmark.tasks)
+    assert validation is None
 
 
 def test_official_prompt_contains_named_fields_and_options() -> None:
