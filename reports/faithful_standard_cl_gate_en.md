@@ -1,6 +1,6 @@
 # SFOR Official Standard CL Gate Report
 
-Updated: 2026-08-03
+Updated: 2026-08-05
 
 ## Current Decision
 
@@ -340,5 +340,45 @@ The literal-prompt v3 Seq/Replay/LwF/EWC/O-LoRA cells are complete and pass
 their applicable protocol and implementation gates. Every invalid output is
 reported and scored wrong; invalid rates are disclosure metrics, not blockers. The five-method
 anchor is closed, but Projected LoRA, SFOR, Groups A/B/C, and the 288-cell grid
-remain paused for staged review. Constrained decoding is not an acceptable way
-to hide free-generation invalid outputs.
+ remain paused for staged review. Constrained decoding is not an acceptable way
+ to hide free-generation invalid outputs.
+
+## Selected-Configuration Gate Reruns (2026-08-05)
+
+These two cells rerun the previously mismatched methods with the frozen
+validation-selected values: `lwf_weight=0.5` and
+`orthogonality_weight=0.25`. They use the same Qwen3-4B / Order-1 / seed-42
+v3 protocol, all 7,600 test rows, literal prompt, free greedy generation, and
+29,000 training examples / 3,625 optimizer steps. They supersede the earlier
+LwF/O-LoRA numbers for gate purposes, but remain single-seed diagnostics.
+
+| Method | Run root | AA | LA | BWT | FM | Illegal all/final | Train wall | Peak allocated / reserved |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| O-LoRA (`orthogonality_weight=0.25`) | `/home/znsoft/my_first_formal_repo_faithful_v1/runs/revision-main-s42-b989816539` | 0.806941 | 0.818947 | -0.016009 | 0.016009 | 7/76,000; 4/30,400 | 2,932.75s | 11,925,435,360 / 13,665,042,432 |
+| LwF (`lwf_weight=0.5`) | `/home/znsoft/my_first_formal_repo_faithful_v1/runs/revision-main-s42-eabfb114dc` | 0.801086 | 0.806349 | -0.007018 | 0.007412 | 61/76,000; 53/30,400 | 3,369.20s | 12,200,336,384 / 13,497,270,272 |
+
+O-LoRA matrix:
+
+```text
+[0.988816]
+[0.987895, 0.630658]
+[0.976316, 0.579079, 0.749211]
+[0.986184, 0.612632, 0.721842, 0.907105]
+```
+
+LwF matrix:
+
+```text
+[0.988158]
+[0.989342, 0.597895]
+[0.987105, 0.576842, 0.745395]
+[0.986579, 0.578947, 0.744868, 0.893947]
+```
+
+The strict post-run audit scanned 76,000 prediction rows per cell, confirmed
+finite losses/checkpoints, exact planned/executed steps, and unchanged history
+parameters. O-LoRA stored capacity grew
+`2,949,120 -> 5,898,240 -> 8,847,360 -> 11,796,480`; LwF stayed at
+`2,949,120` and used `19,000` auxiliary teacher forwards. These results do
+not authorize Projected LoRA or SFOR: those gates remain paused, and GORP is
+now marked `fail; rewrite required` in its fidelity audit.
