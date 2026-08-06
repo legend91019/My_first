@@ -34,6 +34,7 @@ from sfor_cl.evaluation.parsers import (
     parse_exact_class_label,
     parse_numeric_answer,
 )
+from sfor_cl.methods.cl_lora import answer_token_hidden_mse
 from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.lwf import masked_token_kl, teacher_forward
 from sfor_cl.methods.provenance import MAIN_PROVENANCE
@@ -811,14 +812,25 @@ def run_experiment(config: RootConfig) -> int:
         device = _model_input_device(model)
         moved = {name: value.to(device) for name, value in batch.items()}
         collector = engine.context.method_data.get("feature_collector")
+        forward_inputs = dict(moved)
+        wants_hidden_teacher = (
+            config.method.name == "cl_lora" and engine.context.task_index > 0
+        )
+        if wants_hidden_teacher:
+            forward_inputs["output_hidden_states"] = True
         if collector is not None:
             collector.set_attention_mask(moved["attention_mask"])
         try:
-            output = model(**moved)
+            try:
+                output = model(**forward_inputs)
+            except TypeError:
+                if not wants_hidden_teacher:
+                    raise
+                output = model(**moved)
         finally:
             if collector is not None:
                 collector.set_attention_mask(None)
-        if config.method.name in {"lwf", "cl_lora"} and engine.context.task_index > 0:
+        if config.method.name == "lwf" and engine.context.task_index > 0:
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
             engine.context.method_data["auxiliary_forwards"] = (
                 engine.context.method_data.get("auxiliary_forwards", 0) + 1
@@ -829,6 +841,24 @@ def run_experiment(config: RootConfig) -> int:
                 moved["labels"],
                 strategy.temperature,
             )
+            engine.context.method_data["distillation_loss"] = (
+                lambda requested_temperature, value=distillation: value
+            )
+        elif config.method.name == "cl_lora" and engine.context.task_index > 0:
+            teacher = teacher_forward(
+                model, strategy.teacher_parameters, forward_inputs
+            )
+            engine.context.method_data["auxiliary_forwards"] = (
+                engine.context.method_data.get("auxiliary_forwards", 0) + 1
+            )
+            student_hidden = getattr(output, "hidden_states", None)
+            teacher_hidden = getattr(teacher, "hidden_states", None)
+            if student_hidden is None or teacher_hidden is None:
+                distillation = output.loss.new_zeros(())
+            else:
+                distillation = answer_token_hidden_mse(
+                    student_hidden[-1], teacher_hidden[-1], moved["labels"]
+                )
             engine.context.method_data["distillation_loss"] = (
                 lambda requested_temperature, value=distillation: value
             )

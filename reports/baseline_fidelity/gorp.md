@@ -1,13 +1,15 @@
 # gorp fidelity audit
 
-Verdict: **fail; the current LLM row is structurally different from the official
-LLaMA implementation and requires a rewrite before any main-table run**.
+Verdict: **adapted implementation repaired; validation and single-cell gates
+remain required before any main-table run**.
 
 ## Evidence and formula
 
 Paper/repository: GORP, `Wcxwcxw/GORP`, commit
-`d4dbcdde8df6faea54c39823379a3003296fec7f`. Current implementation:
-`src/sfor_cl/methods/gorp.py` and `src/sfor_cl/training/gorp_adamw.py`.
+`d4dbcdde8df6faea54c39823379a3003296fec7f`; local read-only checkout:
+`D:/Desktop/Research/my_first/my_first_research/officially_benchmark/GORP`.
+Current implementation: `src/sfor_cl/methods/gorp.py` and
+`src/sfor_cl/training/gorp_adamw.py`.
 
 The official LLaMA scripts place rank-8 LoRA on Q/V but pass
 `.*mlp.gate_proj.*` as the full-rank GaLore target
@@ -19,22 +21,26 @@ save path concatenates the completed `loranew_A/B` block into the historical
 `lora_A/B`; loading the adapter allocates a fresh `loranew_A/B`. Inference uses
 the concatenated historical block plus the current block.
 
-The current adaptation instead trains every Q/V base matrix together with one
-ordinary LoRA A/B pair, derives both left and right bases from Q/V Adam first
-moments, and applies `G_W - U(U^T G_W V)V^T`, `G_A-(G_A V)V^T`, and
-`G_B-U(U^T G_B)`. It has no official `mlp.gate_proj` GaLore group and no
-`lora_A/B` plus `loranew_A/B` growth lifecycle.
+The repaired adaptation freezes Q/V base weights, grows Q/V LoRA by one
+rank-8 task block, treats the active block as the local `loranew_A/B`
+equivalent, and uses all completed blocks at inference without a task-ID
+router. `mlp.gate_proj` weights form the full-rank GaLore target group with
+the official LLaMA `galore_lr=1e-06` recorded as method-specific optimizer
+metadata rather than silently changing the shared protocol LR. Adam first
+moments are extracted for current `loranew_A` and `gate_proj`, converted to
+one-sided left SVD bases, accumulated in `rep_mats`, and restored through the
+method checkpoint state.
 
 ## Fidelity matrix
 
 | Item | Frozen implementation |
 |---|---|
-| Parameters updated | Official LLaMA: fresh Q/V `loranew_A/B` plus full-rank `mlp.gate_proj`; current row: full Q/V base weights plus ordinary Q/V LoRA A/B. |
-| Freeze / regularizer | Official historical Q/V LoRA blocks are frozen after concatenation. The current row keeps one ordinary Q/V A/B pair trainable across tasks. |
-| Optimizer / scheduler | Both use Adam-family first moments, but the official optimizer has separate LoRA and GaLore groups and a distinct `galore_lr`; the current row applies the shared LR to all parameters. |
-| Basis budget | Official code accumulates left bases to 0.9 energy in `rep_mats.pkl`; current validation selected 0.95 and stores independent left/right Q/V bases. |
-| Capacity / inference | Official Q/V LoRA rank grows by one block per task and is preserved in the adapter checkpoint. The current LoRA rank is fixed and full Q/V base weights carry history. |
-| Cost accounting | The observed current row exposes 471,859,200 trainable full-rank Q/V parameters, confirming that it is not the official LLaMA parameterization. |
+| Parameters updated | Official LLaMA: fresh Q/V `loranew_A/B` plus full-rank `mlp.gate_proj`; repaired row: current Q/V block A/B plus full-rank `mlp.gate_proj`, with Q/V base frozen. |
+| Freeze / regularizer | Historical Q/V LoRA blocks are frozen by gradient hooks and audited bitwise; only the current block remains trainable. |
+| Optimizer / scheduler | Separate groups identify `qv_loranew_B`, projected `qv_loranew_A`, and projected `gate_proj`; the shared scheduler is retained and the official `galore_lr` conflict is explicit. |
+| Basis budget | One-sided left bases are selected by energy and accumulated in `rep_mats`; the old independent left/right Q/V basis path is no longer used by the strategy. |
+| Capacity / inference | Q/V rank grows by one block per task, so four tasks produce cumulative rank 32 at the protocol rank. All completed blocks are active during free generation. |
+| Cost accounting | Resource records now separate historical LoRA rank, current LoRA rank, full-rank `gate_proj` parameters, `rep_mats` bytes, SVD shapes, and selected ranks. |
 
 ## Gate evidence and disposition
 
@@ -45,9 +51,7 @@ was `[0.992]`, `[0.985, 0.602]`, `[0.389, 0.488, 0.728]`, and
 evidence only; tuning the energy threshold cannot repair the structural
 mismatch.
 
-Do not schedule GORP main cells. A faithful Qwen adaptation must first add the
-official historical/new LoRA block lifecycle, map the official full-rank
-`mlp.gate_proj` group to Qwen without changing the declared method, reproduce
-the one-sided first-moment projection and accumulated `rep_mats` semantics,
-and add lifecycle/parameter-set/checkpoint tests before rerunning the
-single-cell gate.
+The earlier selected validation outputs remain blocked diagnostic evidence
+only. New affected-method validation must be run from a fresh deployment and
+selection namespace before this repaired row can be considered for a single-cell
+gate or any main-table lock.

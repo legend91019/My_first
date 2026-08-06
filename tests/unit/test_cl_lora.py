@@ -6,6 +6,7 @@ from torch import nn
 
 from sfor_cl.config.schema import MethodConfig, RootConfig
 from sfor_cl.config.validate import ConfigError, validate_config
+from sfor_cl.methods import cl_lora
 from sfor_cl.methods.cl_lora import (
     ClLoraStrategy,
     shared_gradient_weights,
@@ -113,8 +114,9 @@ def test_cl_lora_builds_shared_specific_topology_and_composes_one_backward() -> 
     torch.testing.assert_close(general.a @ general.a.T, torch.eye(1))
     assert specific.a.requires_grad and specific.b.requires_grad
     assert strategy.component_bank.current is not None
-    assert torch.all(strategy.component_bank.current >= 0.5)
-    assert torch.all(strategy.component_bank.current <= 1.5)
+    torch.testing.assert_close(
+        strategy.component_bank.mixture_weights(), torch.ones(1)
+    )
     with torch.no_grad():
         for handle in strategy.specific_handles(model):
             handle.a.fill_(1.0)
@@ -128,7 +130,9 @@ def test_cl_lora_builds_shared_specific_topology_and_composes_one_backward() -> 
     assert strategy.component_bank.current is not None
     assert len(strategy.component_bank.historical) == 1
     assert not strategy.component_bank.historical[0].requires_grad
-    assert strategy.component_bank.orthogonality_penalty().item() > 0.0
+    torch.testing.assert_close(
+        strategy.component_bank.mixture_weights(), torch.full((2,), 0.5)
+    )
     general = PeftLoraHandle(
         "model.layers.0.self_attn.q_proj", model.model.layers[0].self_attn.q_proj
     )
@@ -158,3 +162,52 @@ def test_cl_lora_builds_shared_specific_topology_and_composes_one_backward() -> 
     restored = ClLoraStrategy(rank=1)
     restored.load_state_dict(state)
     assert restored.state_dict()["specific_spans"] == state["specific_spans"]
+
+
+def test_cl_lora_teacher_snapshot_precedes_new_random_task_block() -> None:
+    model = _ClModel()
+    strategy = ClLoraStrategy(rank=1, seed=7)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+    strategy.before_task(context)
+    specific = PeftLoraHandle(
+        "model.layers.1.self_attn.q_proj", model.model.layers[1].self_attn.q_proj
+    )
+    with torch.no_grad():
+        specific.a.fill_(0.25)
+        specific.b.fill_(0.5)
+    strategy.after_task(context)
+    expected_a = specific.a.detach().clone()
+
+    context.task_index = 1
+    strategy.before_task(context)
+
+    teacher_a = strategy.teacher_parameters[
+        "model.layers.1.self_attn.q_proj.lora_A.default.weight"
+    ]
+    assert teacher_a.shape == expected_a.shape
+    torch.testing.assert_close(teacher_a, expected_a)
+
+
+def test_cl_lora_component_weights_are_normalized_and_bounded() -> None:
+    model = _ClModel()
+    strategy = ClLoraStrategy(rank=1, seed=7)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+    strategy.before_task(context)
+    strategy.after_task(context)
+    context.task_index = 1
+    strategy.before_task(context)
+
+    assert strategy.component_bank is not None
+    weights = strategy.component_bank.mixture_weights()
+    assert torch.all(weights >= 0)
+    torch.testing.assert_close(weights.sum(), torch.tensor(1.0))
+
+
+def test_cl_lora_answer_token_distillation_uses_hidden_features_not_logits() -> None:
+    student_hidden = torch.tensor([[[1.0, 0.0], [3.0, 1.0], [8.0, 8.0]]])
+    teacher_hidden = torch.tensor([[[2.0, 0.0], [1.0, 1.0], [0.0, 0.0]]])
+    labels = torch.tensor([[-100, 5, -100]])
+
+    loss = cl_lora.answer_token_hidden_mse(student_hidden, teacher_hidden, labels)
+
+    assert loss.item() == pytest.approx(4.0)

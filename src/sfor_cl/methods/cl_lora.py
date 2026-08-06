@@ -44,6 +44,19 @@ def shared_gradient_weights(previous_b: Any) -> Any:
     return weights.numel() * weights / weights.sum().clamp_min(1e-12)
 
 
+def answer_token_hidden_mse(
+    student_hidden: Any, teacher_hidden: Any, labels: Any
+) -> Any:
+    if student_hidden.shape != teacher_hidden.shape or student_hidden.ndim != 3:
+        raise ValueError("CL-LoRA student and teacher hidden states must match")
+    active = labels.ne(-100)
+    student = student_hidden[active]
+    teacher = teacher_hidden[active]
+    if student.numel() == 0:
+        return student_hidden.sum() * 0.0
+    return (student.float() - teacher.float()).square().sum(dim=-1).mean()
+
+
 class ClComponentBank(nn.Module):
     def __init__(self, width: int) -> None:
         super().__init__()
@@ -54,16 +67,23 @@ class ClComponentBank(nn.Module):
         self.register_parameter("current", None)
 
     def start_task(self, seed: int, task_index: int, reference: Any) -> None:
+        del seed, task_index
         if self.current is not None:
             current = self.current
             self.register_parameter("current", None)
             current.requires_grad_(False)
             self.historical.append(current)
-        generator = torch.Generator(device="cpu").manual_seed(seed + task_index)
-        values = torch.empty(self.width, dtype=torch.float32).uniform_(
-            0.5, 1.5, generator=generator
-        )
+        values = torch.zeros(self.width, dtype=torch.float32)
         self.current = nn.Parameter(values.to(reference.device, reference.dtype))
+
+    def mixture_weights(self, component_index: int = 0) -> Any:
+        gates = list(self.historical)
+        if self.current is not None:
+            gates.append(self.current)
+        if not gates:
+            raise RuntimeError("CL-LoRA component bank has no task components")
+        logits = torch.stack([gate[component_index].float() for gate in gates])
+        return functional.softmax(logits, dim=0)
 
     def orthogonality_penalty(self) -> Any:
         if self.current is None or not self.historical:
@@ -133,12 +153,13 @@ class _SpecificController(nn.Module):
         if len(gates) != len(self.spans):
             raise RuntimeError("CL-LoRA component and block counts differ")
         replacement = default.new_zeros(default.shape)
-        for span, gate_vector in zip(self.spans, gates, strict=True):
+        weights = bank.mixture_weights(self.component_index).to(default.device)
+        for span, weight in zip(self.spans, weights, strict=True):
             block = functional.linear(
                 functional.linear(values, self.handle.a[span.start : span.stop]),
                 self.handle.b[:, span.start : span.stop],
             )
-            replacement = replacement + gate_vector[self.component_index] * block
+            replacement = replacement + weight.to(block.dtype) * block
         return output - default.to(output.dtype) + (replacement * scale).to(
             output.dtype
         )
@@ -183,6 +204,11 @@ class ClLoraStrategy(NoOpStrategy):
                 tuple(by_name)
             )
         if context.task_index > 0:
+            self.teacher_parameters = {
+                name: parameter.detach().clone()
+                for name, parameter in context.model.named_parameters()
+                if parameter.requires_grad
+            }
             self.previous_general_b = {
                 name: by_name[name].b.detach().clone() for name in self.general_names
             }
@@ -217,12 +243,6 @@ class ClLoraStrategy(NoOpStrategy):
                 self.controllers[name] = controller
             else:
                 controller.spans = list(spans)
-        if context.task_index > 0:
-            self.teacher_parameters = {
-                name: parameter.detach().clone()
-                for name, parameter in context.model.named_parameters()
-                if parameter.requires_grad
-            }
 
     def backward(self, loss: Any, context: Any, divisor: int) -> None:
         if self.component_bank is None:

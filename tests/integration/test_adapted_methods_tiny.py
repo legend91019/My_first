@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from sfor_cl.methods.cl_lora import ClLoraStrategy
-from sfor_cl.methods.gorp import GorpStrategy, project_a, project_b, project_full
+from sfor_cl.methods.gorp import GorpStrategy, project_rows
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.models.adapters import PeftLoraHandle
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
@@ -20,6 +20,18 @@ class _TinyModel(nn.Module):
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         return self.block.q_proj(values)
+
+
+class _TinyGorpModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.block = nn.Module()
+        self.block.q_proj = TinyPeftLayer(rank=1)
+        self.block.mlp = nn.Module()
+        self.block.mlp.gate_proj = nn.Linear(2, 2, bias=False)
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        return self.block.q_proj(values) + self.block.mlp.gate_proj(values)
 
 
 def test_sd_lora_two_task_step_trains_current_block_and_gates_only() -> None:
@@ -205,8 +217,8 @@ class _NoOpScheduler:
 
 
 def test_gorp_consolidates_first_moment_and_projects_all_qv_gradients() -> None:
-    model = _TinyModel()
-    strategy = GorpStrategy(energy=0.9)
+    model = _TinyGorpModel()
+    strategy = GorpStrategy(energy=0.9, rank=1)
     context = SimpleNamespace(task_index=0, model=model, method_data={})
     trainer = SimpleNamespace(
         learning_rate=0.1,
@@ -225,9 +237,10 @@ def test_gorp_consolidates_first_moment_and_projects_all_qv_gradients() -> None:
     optimizer.step()
     strategy.after_task(context)
 
-    assert strategy.bases["block.q_proj"][0].rank > 0
-    assert context.method_data["gorp_svd"][0]["count"] == 1
-    assert context.method_data["gorp_trainable_parameters"]["full_rank"] == 4
+    assert strategy.rep_mats["block.q_proj.loranew_A.default.weight"].shape[1] > 0
+    assert context.method_data["gorp_svd"][0]["count"] == 2
+    assert context.method_data["gorp_trainable_parameters"]["qv_base"] == 0
+    assert context.method_data["gorp_trainable_parameters"]["gate_proj"] == 4
 
     context.task_index = 1
     strategy.before_task(context)
@@ -239,15 +252,17 @@ def test_gorp_consolidates_first_moment_and_projects_all_qv_gradients() -> None:
     optimizer.zero_grad()
     model(torch.tensor([[2.0, 1.0]])).sum().backward()
     handle = PeftLoraHandle("block.q_proj", model.block.q_proj)
-    basis = strategy.bases["block.q_proj"][0]
-    expected_full = project_full(
-        handle.base_weight.grad.clone(), basis.left, basis.right
+    a_basis = strategy.rep_mats["block.q_proj.loranew_A.default.weight"]
+    gate_basis = strategy.rep_mats["block.mlp.gate_proj.weight"]
+    expected_a = project_rows(handle.a.grad[1:].clone(), a_basis)
+    expected_gate = project_rows(
+        model.block.mlp.gate_proj.weight.grad.clone(), gate_basis
     )
-    expected_a = project_a(handle.a.grad.clone(), basis.right)
-    expected_b = project_b(handle.b.grad.clone(), basis.left)
+    expected_b = handle.b.grad.clone()
 
     strategy.project_gradients(context)
 
-    torch.testing.assert_close(handle.base_weight.grad, expected_full)
-    torch.testing.assert_close(handle.a.grad, expected_a)
+    assert handle.base_weight.grad is None
+    torch.testing.assert_close(handle.a.grad[1:], expected_a)
     torch.testing.assert_close(handle.b.grad, expected_b)
+    torch.testing.assert_close(model.block.mlp.gate_proj.weight.grad, expected_gate)

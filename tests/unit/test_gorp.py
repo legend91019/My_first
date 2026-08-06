@@ -49,7 +49,6 @@ def test_gorp_basis_uses_smallest_energy_rank() -> None:
 
     assert basis.rank == 1
     torch.testing.assert_close(basis.left.abs(), torch.tensor([[1.0], [0.0]]))
-    torch.testing.assert_close(basis.right.abs(), torch.tensor([[1.0], [0.0]]))
 
 
 def test_gorp_basis_repairs_numerically_imprecise_svd(
@@ -70,7 +69,6 @@ def test_gorp_basis_repairs_numerically_imprecise_svd(
     basis = basis_from_moment(torch.diag(torch.tensor([3.0, 1.0])), energy=0.9)
 
     torch.testing.assert_close(basis.left.T @ basis.left, torch.eye(basis.rank))
-    torch.testing.assert_close(basis.right.T @ basis.right, torch.eye(basis.rank))
 
 
 def test_gorp_projects_low_precision_gradients_with_float32_bases() -> None:
@@ -101,12 +99,13 @@ def test_gorp_tracks_base_weight_and_rejects_missing_moment() -> None:
     layer = TinyPeftLayer(rank=1)
     model = torch.nn.Module()
     model.q_proj = layer
-    strategy = GorpStrategy(energy=0.9)
+    model.mlp = _GorpMlp()
+    strategy = GorpStrategy(energy=0.9, rank=1)
     context = SimpleNamespace(task_index=0, model=model, method_data={})
 
     strategy.before_task(context)
     handle = PeftLoraHandle("q_proj", layer)
-    assert handle.base_weight.requires_grad
+    assert not handle.base_weight.requires_grad
     assert handle.a.requires_grad
     assert handle.b.requires_grad
     optimizer = strategy.build_optimizer(
@@ -117,3 +116,74 @@ def test_gorp_tracks_base_weight_and_rejects_missing_moment() -> None:
 
     with pytest.raises(RuntimeError, match="first moment"):
         strategy.after_task(context)
+
+
+class _GorpMlp(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate_proj = torch.nn.Linear(2, 2, bias=False)
+
+
+class _GorpBlock(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.q_proj = TinyPeftLayer(rank=1)
+        self.v_proj = TinyPeftLayer(rank=1)
+        self.mlp = _GorpMlp()
+
+
+class _GorpModel(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.model = torch.nn.Module()
+        self.model.layers = torch.nn.ModuleList([_GorpBlock()])
+
+
+def test_gorp_freezes_qv_base_and_trains_only_current_lora_and_gate_proj() -> None:
+    model = _GorpModel()
+    strategy = GorpStrategy(energy=0.9, rank=1)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+
+    strategy.before_task(context)
+
+    trainable = {
+        name for name, parameter in model.named_parameters() if parameter.requires_grad
+    }
+    assert not PeftLoraHandle(
+        "model.layers.0.q_proj", model.model.layers[0].q_proj
+    ).base_weight.requires_grad
+    assert trainable == {
+        "model.layers.0.q_proj.lora_A.default.weight",
+        "model.layers.0.q_proj.lora_B.default.weight",
+        "model.layers.0.v_proj.lora_A.default.weight",
+        "model.layers.0.v_proj.lora_B.default.weight",
+        "model.layers.0.mlp.gate_proj.weight",
+    }
+    assert context.method_data["gorp_trainable_parameters"]["qv_base"] == 0
+    assert context.method_data["gorp_trainable_parameters"]["gate_proj"] == 4
+
+
+def test_gorp_rank_grows_by_one_current_block_per_task() -> None:
+    model = _GorpModel()
+    strategy = GorpStrategy(energy=0.9, rank=1)
+    context = SimpleNamespace(model=model, method_data={})
+
+    for task_index in range(4):
+        context.task_index = task_index
+        strategy.before_task(context)
+        handle = PeftLoraHandle("model.layers.0.q_proj", model.model.layers[0].q_proj)
+        assert handle.a.shape[0] == task_index + 1
+        assert len(strategy.block_manager.spans["model.layers.0.q_proj"]) == (
+            task_index + 1
+        )
+        strategy.after_task(context)
+
+
+def test_gorp_uses_one_sided_left_basis_projection() -> None:
+    basis = basis_from_moment(torch.diag(torch.tensor([3.0, 1.0])), energy=0.9)
+    gradient = torch.ones(2, 2)
+
+    projected = gradient - basis.left @ (basis.left.T @ gradient)
+
+    assert not hasattr(basis, "right")
+    assert torch.equal(projected, torch.tensor([[0.0, 0.0], [1.0, 1.0]]))

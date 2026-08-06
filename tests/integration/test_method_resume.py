@@ -40,6 +40,18 @@ class _TinyModel(nn.Module):
         return self.block.q_proj(values)
 
 
+class _TinyGorpModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.block = nn.Module()
+        self.block.q_proj = TinyPeftLayer(rank=1)
+        self.block.mlp = nn.Module()
+        self.block.mlp.gate_proj = nn.Linear(2, 2, bias=False)
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        return self.block.q_proj(values) + self.block.mlp.gate_proj(values)
+
+
 class _Attention(nn.Module):
     def __init__(self) -> None:
         super().__init__()
@@ -218,8 +230,8 @@ def _prepare_cl_lora() -> tuple[nn.Module, Any]:
 
 
 def _prepare_gorp() -> tuple[nn.Module, Any]:
-    model = _TinyModel()
-    strategy = GorpStrategy(energy=0.9)
+    model = _TinyGorpModel()
+    strategy = GorpStrategy(energy=0.9, rank=1)
     context = _context(model)
     trainer = SimpleNamespace(
         learning_rate=0.1,
@@ -259,7 +271,7 @@ def _prepare_sd_lora_bsr() -> tuple[nn.Module, Any]:
         (_prepare_ewc, _TinyModel),
         (_prepare_inflora, _TinyModel),
         (_prepare_cl_lora, _TinyClModel),
-        (_prepare_gorp, _TinyModel),
+        (_prepare_gorp, _TinyGorpModel),
         (_prepare_sd_lora_bsr, _TinyModel),
     ],
     ids=("ewc", "inflora", "cl_lora", "gorp", "sd_lora_bsr"),

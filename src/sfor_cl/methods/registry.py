@@ -137,7 +137,7 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 seed=seed,
             )
         if name == "gorp":
-            return GorpStrategy(energy=config.gorp_energy)
+            return GorpStrategy(energy=config.gorp_energy, rank=config.rank)
         if name == "adaptive_svd_ft":
             return AdaptiveSvdFtStrategy(
                 minimum_retention_ratio=config.svd_minimum_retention_ratio,
