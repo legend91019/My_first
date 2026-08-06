@@ -26,8 +26,19 @@ def teacher_forward(
 
     was_training = model.training
     model.eval()
+    component_bank = getattr(model, "cl_lora_components", None)
+    teacher_scope = getattr(component_bank, "teacher_scope", None)
     try:
         with torch.no_grad():
+            if callable(teacher_scope):
+                with teacher_scope():
+                    return functional_call(
+                        model,
+                        teacher_parameters,
+                        (),
+                        batch,
+                        strict=False,
+                    )
             return functional_call(
                 model,
                 teacher_parameters,

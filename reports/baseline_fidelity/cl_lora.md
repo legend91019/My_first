@@ -34,3 +34,24 @@ in the visual code. This causal-LM variant remains an adaptation, not a full
 CL-LoRA reproduction. It must be blocked again if affected validation still
 shows systemic cross-task labels, non-finite tensors, teacher leakage, or
 history drift.
+
+## 2026-08-07 affected-validation gate
+
+Deployment `faithful_v2` candidate 0 (`cl_lora_kd_weight=1.0`) remained
+blocked: validation AA was `0.1325`, BWT was `-0.771333`, and stage-4
+illegal-label rates reached DBpedia `1000/1000`, Amazon `500/500`, and Yahoo
+`1000/1000`. The raw free generations degenerated into repeated label/prompt
+fragments such as `Science...` and `Sports...`, so the remaining CL-LoRA
+validation candidates and all single-cell runs were stopped under the
+predeclared gate.
+
+The follow-up root cause was teacher contamination after task expansion. The
+teacher snapshot was captured before allocating the next task block, but
+`functional_call(..., strict=False)` evaluated the snapshot through the expanded
+specific-component topology. The newly inserted current component changed the
+specific mixture, so the teacher no longer represented the previous task
+function even before the current block learned. The repair adds a CL-LoRA
+teacher scope that ignores the current specific component during teacher
+forwards; regression
+`test_cl_lora_teacher_forward_matches_previous_function_after_expansion`
+verifies the teacher output equals the previous-task function after expansion.

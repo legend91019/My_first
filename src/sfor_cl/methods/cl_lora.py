@@ -1,7 +1,8 @@
 import math
 import re
 import weakref
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import torch
@@ -65,6 +66,7 @@ class ClComponentBank(nn.Module):
         self.width = width
         self.historical = nn.ParameterList()
         self.register_parameter("current", None)
+        self.teacher_components_only = False
 
     def start_task(self, seed: int, task_index: int, reference: Any) -> None:
         del seed, task_index
@@ -78,12 +80,21 @@ class ClComponentBank(nn.Module):
 
     def mixture_weights(self, component_index: int = 0) -> Any:
         gates = list(self.historical)
-        if self.current is not None:
+        if self.current is not None and not self.teacher_components_only:
             gates.append(self.current)
         if not gates:
             raise RuntimeError("CL-LoRA component bank has no task components")
         logits = torch.stack([gate[component_index].float() for gate in gates])
         return functional.softmax(logits, dim=0)
+
+    @contextmanager
+    def teacher_scope(self) -> Iterator[None]:
+        previous = self.teacher_components_only
+        self.teacher_components_only = True
+        try:
+            yield
+        finally:
+            self.teacher_components_only = previous
 
     def orthogonality_penalty(self) -> Any:
         if self.current is None or not self.historical:
@@ -148,13 +159,16 @@ class _SpecificController(nn.Module):
             functional.linear(values, self.handle.a), self.handle.b
         ) * scale
         gates = list(bank.historical)
-        if bank.current is not None:
+        spans = list(self.spans)
+        if bank.current is not None and not bank.teacher_components_only:
             gates.append(bank.current)
-        if len(gates) != len(self.spans):
+        elif bank.teacher_components_only:
+            spans = spans[: len(gates)]
+        if len(gates) != len(spans):
             raise RuntimeError("CL-LoRA component and block counts differ")
         replacement = default.new_zeros(default.shape)
         weights = bank.mixture_weights(self.component_index).to(default.device)
-        for span, weight in zip(self.spans, weights, strict=True):
+        for span, weight in zip(spans, weights, strict=True):
             block = functional.linear(
                 functional.linear(values, self.handle.a[span.start : span.stop]),
                 self.handle.b[:, span.start : span.stop],

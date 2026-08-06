@@ -12,6 +12,7 @@ from sfor_cl.methods.cl_lora import (
     shared_gradient_weights,
     split_transformer_layers,
 )
+from sfor_cl.methods.lwf import teacher_forward
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import PeftLoraHandle
 from tests.unit.test_sd_lora import TinyPeftLayer
@@ -186,6 +187,34 @@ def test_cl_lora_teacher_snapshot_precedes_new_random_task_block() -> None:
     ]
     assert teacher_a.shape == expected_a.shape
     torch.testing.assert_close(teacher_a, expected_a)
+
+
+def test_cl_lora_teacher_forward_matches_previous_function_after_expansion() -> None:
+    model = _ClModel()
+    strategy = ClLoraStrategy(rank=1, seed=7)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+    strategy.before_task(context)
+    with torch.no_grad():
+        for block in model.model.layers:
+            block.self_attn.q_proj.base_layer.weight.zero_()
+            block.self_attn.v_proj.base_layer.weight.zero_()
+            block.self_attn.q_proj.lora_A["default"].weight.zero_()
+            block.self_attn.q_proj.lora_B["default"].weight.zero_()
+            block.self_attn.v_proj.lora_A["default"].weight.zero_()
+            block.self_attn.v_proj.lora_B["default"].weight.zero_()
+        model.model.layers[0].self_attn.q_proj.base_layer.weight.copy_(torch.eye(2))
+        specific = model.model.layers[1].self_attn.q_proj
+        specific.lora_A["default"].weight.copy_(torch.tensor([[1.0, 0.0]]))
+        specific.lora_B["default"].weight.copy_(torch.tensor([[1.0], [0.0]]))
+    values = torch.tensor([[2.0, 3.0]])
+    expected = model(values).detach()
+    strategy.after_task(context)
+
+    context.task_index = 1
+    strategy.before_task(context)
+    actual = teacher_forward(model, strategy.teacher_parameters, {"values": values})
+
+    torch.testing.assert_close(actual, expected)
 
 
 def test_cl_lora_component_weights_are_normalized_and_bounded() -> None:
