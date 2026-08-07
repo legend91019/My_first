@@ -55,3 +55,15 @@ teacher scope that ignores the current specific component during teacher
 forwards; regression
 `test_cl_lora_teacher_forward_matches_previous_function_after_expansion`
 verifies the teacher output equals the previous-task function after expansion.
+
+Deployment `faithful_v3` candidate 0 improved after that fix (`AA=0.460625`;
+stage 3 had zero illegal labels), but stage 4 still failed the expansion gate:
+DBpedia `351/1000`, Amazon `398/500`, and Yahoo `195/1000` invalid outputs.
+The second root cause was that hidden-state KD gradients were applied only to
+general-branch B matrices. The current specific block and component gates,
+which can perturb all old-task prompts because no task-ID router is used, were
+updated only by current-task CE. The follow-up repair applies hidden-feature KD
+gradients to every trainable CL-LoRA parameter while preserving row-weighted
+general-B gradients; regression
+`test_cl_lora_hidden_distillation_updates_current_specific_component` verifies
+that the current specific block receives KD gradient.

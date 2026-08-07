@@ -266,41 +266,49 @@ class ClLoraStrategy(NoOpStrategy):
             * self.component_bank.orthogonality_penalty()
             / divisor
         )
+        kd_parameters: list[Any] = []
         kd_gradients: list[Any | None] = []
-        parameters: list[Any] = []
+        general_parameter_names: dict[int, str] = {}
         if context.task_index > 0:
             callback = context.method_data.get("distillation_loss")
             if callback is None:
-                raise RuntimeError("CL-LoRA requires masked token distillation")
+                raise RuntimeError("CL-LoRA requires hidden feature distillation")
             handles = {
                 handle.name: handle
                 for handle in iter_peft_lora_handles(context.model)
             }
-            parameters = [handles[name].b for name in self.general_names]
+            general_parameter_names = {
+                id(handles[name].b): name for name in self.general_names
+            }
+            kd_parameters = [
+                parameter
+                for parameter in context.model.parameters()
+                if parameter.requires_grad
+            ]
             kd_loss = self.kd_weight * callback(self.temperature) / divisor
             kd_gradients = list(
                 torch.autograd.grad(
                     kd_loss,
-                    parameters,
+                    kd_parameters,
                     retain_graph=True,
                     allow_unused=True,
                 )
             )
         (loss / divisor + orthogonality).backward()
         if context.task_index > 0:
-            for name, parameter, gradient in zip(
-                self.general_names, parameters, kd_gradients, strict=True
-            ):
+            for parameter, gradient in zip(kd_parameters, kd_gradients, strict=True):
                 if gradient is None:
                     continue
-                weights = shared_gradient_weights(self.previous_general_b[name]).to(
-                    gradient.device, gradient.dtype
-                )
-                weighted = gradient * weights.unsqueeze(1)
+                name = general_parameter_names.get(id(parameter))
+                if name is not None:
+                    weights = shared_gradient_weights(self.previous_general_b[name]).to(
+                        gradient.device, gradient.dtype
+                    )
+                    gradient = gradient * weights.unsqueeze(1)
                 if parameter.grad is None:
-                    parameter.grad = weighted
+                    parameter.grad = gradient.detach().clone()
                 else:
-                    parameter.grad.add_(weighted)
+                    parameter.grad.add_(gradient)
 
     def after_task(self, context: Any) -> None:
         self.block_manager.assert_history_unchanged(context.model)

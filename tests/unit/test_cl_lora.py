@@ -232,6 +232,31 @@ def test_cl_lora_component_weights_are_normalized_and_bounded() -> None:
     torch.testing.assert_close(weights.sum(), torch.tensor(1.0))
 
 
+def test_cl_lora_hidden_distillation_updates_current_specific_component() -> None:
+    model = _ClModel()
+    strategy = ClLoraStrategy(rank=1, seed=7)
+    context = SimpleNamespace(task_index=0, model=model, method_data={})
+    strategy.before_task(context)
+    strategy.after_task(context)
+    context.task_index = 1
+    strategy.before_task(context)
+    specific = PeftLoraHandle(
+        "model.layers.1.self_attn.q_proj", model.model.layers[1].self_attn.q_proj
+    )
+    current = strategy.block_manager.current(specific.name)
+    with torch.no_grad():
+        specific.b[:, current.start : current.stop].fill_(1.0)
+    context.method_data["distillation_loss"] = lambda temperature: specific.b[
+        :, current.start : current.stop
+    ].square().sum()
+    loss = model(torch.tensor([[1.0, 2.0]])).sum() * 0.0
+
+    strategy.backward(loss, context, divisor=1)
+
+    assert specific.b.grad is not None
+    assert torch.count_nonzero(specific.b.grad[:, current.start : current.stop])
+
+
 def test_cl_lora_answer_token_distillation_uses_hidden_features_not_logits() -> None:
     student_hidden = torch.tensor([[[1.0, 0.0], [3.0, 1.0], [8.0, 8.0]]])
     teacher_hidden = torch.tensor([[[2.0, 0.0], [1.0, 1.0], [0.0, 0.0]]])
