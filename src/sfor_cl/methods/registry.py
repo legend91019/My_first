@@ -6,6 +6,7 @@ from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.bsr import BsrStrategy
 from sfor_cl.methods.cl_lora import ClLoraStrategy
 from sfor_cl.methods.ewc import EwcStrategy
+from sfor_cl.methods.effective_bsr import EffectiveUpdateBsrStrategy
 from sfor_cl.methods.gorp import GorpStrategy
 from sfor_cl.methods.inc_lora import IncLoraStrategy
 from sfor_cl.methods.inflora import InfLoraStrategy
@@ -49,11 +50,40 @@ METHODS: dict[str, Callable[[], object]] = {
     "gorp": GorpStrategy,
     "olora_bsr": lambda: BsrStrategy(OLoraStrategy(), "task_block"),
     "sd_lora_bsr": lambda: BsrStrategy(SdLoraStrategy(), "task_block"),
+    "bod_projected_lora": lambda: EffectiveUpdateBsrStrategy(
+        BaseSvdStrategy(), "shared"
+    ),
+    "bod_olora": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(), "task_block"
+    ),
 }
 
 
 def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> Any:
     if config is not None:
+        if name == "bod_projected_lora":
+            return EffectiveUpdateBsrStrategy(
+                BaseSvdStrategy(),
+                "shared",
+                lambda_eff=getattr(config, "bsr_effective_weight", 1.0),
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                wide_max_k=getattr(config, "bsr_wide_max_k", 64),
+            )
+        if name == "bod_olora":
+            return EffectiveUpdateBsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                lambda_eff=getattr(config, "bsr_effective_weight", 1.0),
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                wide_max_k=getattr(config, "bsr_wide_max_k", 64),
+            )
         if name == "sfor":
             return BsrStrategy(
                 BaseSvdStrategy(),

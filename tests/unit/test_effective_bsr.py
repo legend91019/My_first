@@ -1,11 +1,22 @@
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 import torch
+from torch import nn
 
+from sfor_cl.config.schema import MethodConfig
+from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.effective_bsr import (
     EffectiveUpdateAnchor,
+    EffectiveUpdateBsrStrategy,
     effective_update_bsr_loss,
     effective_update_drift,
 )
+from sfor_cl.methods.registry import create_method
+from sfor_cl.models.adapters import iter_peft_lora_handles
+from sfor_cl.subspaces.features import HistoricalSubspace
+from tests.unit.test_sd_lora import TinyPeftLayer
 
 
 def _factors() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -114,3 +125,144 @@ def test_effective_update_drift_rejects_incompatible_core() -> None:
 
     with pytest.raises(ValueError, match="dimensions"):
         effective_update_drift(a, b, torch.eye(4), anchor)
+
+
+class _TinyProjectionModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.q_proj = TinyPeftLayer(rank=1)
+        self.v_proj = TinyPeftLayer(rank=1)
+
+    def forward(self, values: torch.Tensor) -> torch.Tensor:
+        return self.q_proj(values) + self.v_proj(values)
+
+
+def _subspaces(model: nn.Module) -> dict[str, HistoricalSubspace]:
+    result = {}
+    for handle in iter_peft_lora_handles(model):
+        result[handle.name] = HistoricalSubspace(
+            core=np.array([[1.0], [0.0]], dtype=np.float32),
+            wide_core=np.eye(2, dtype=np.float32),
+            projector=np.array([[0.0, 0.0], [0.0, 1.0]], dtype=np.float32),
+            singular_values=np.array([2.0, 1.0], dtype=np.float32),
+            k_layer=1,
+            wide_rank=2,
+        )
+    return result
+
+
+def _context(model: nn.Module, task_index: int) -> SimpleNamespace:
+    subspaces = _subspaces(model)
+    return SimpleNamespace(
+        task_index=task_index,
+        task_name=f"task_{task_index}",
+        model=model,
+        method_data={
+            "historical_subspaces": subspaces,
+            "projectors": {
+                name: torch.from_numpy(value.projector)
+                for name, value in subspaces.items()
+            },
+        },
+    )
+
+
+def test_bod_projected_keeps_b_trainable_and_retracts_with_shared_wrp() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "bod_projected_lora",
+        MethodConfig(name="bod_projected_lora", rank=1),
+    )
+    context = _context(model, task_index=1)
+
+    strategy.before_task(context)
+    assert all(handle.b.requires_grad for handle in strategy._handles(context))
+    strategy.before_optimizer_step(context)
+    with torch.no_grad():
+        for handle in strategy._handles(context):
+            handle.a.add_(torch.tensor([[3.0, 4.0]]))
+    strategy.after_optimizer_step(context)
+
+    for handle in strategy._handles(context):
+        assert handle.a[0, 0].item() == pytest.approx(
+            strategy._a_before[handle.name][0, 0].item()
+        )
+        assert strategy.last_wrp_violations[handle.name][1] == pytest.approx(0.0)
+
+
+def test_bod_olora_anchors_only_current_block_and_preserves_history() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "bod_olora", MethodConfig(name="bod_olora", rank=1)
+    )
+    first = SimpleNamespace(
+        task_index=0, task_name="task_0", model=model, method_data={}
+    )
+    strategy.before_task(first)
+    with torch.no_grad():
+        for handle in strategy._handles(first):
+            handle.a.fill_(1.0)
+            handle.b.fill_(2.0)
+    strategy.after_task(first)
+    history = {
+        handle.name: (handle.a.detach().clone(), handle.b.detach().clone())
+        for handle in strategy._handles(first)
+    }
+    second = _context(model, task_index=1)
+
+    strategy.before_task(second)
+
+    for handle in strategy._handles(second):
+        span = strategy.block_manager.current(handle.name)
+        anchor = strategy.anchors[handle.name]
+        assert anchor.a.shape == handle.a[span.start : span.stop].shape
+        assert anchor.b.shape == handle.b[:, span.start : span.stop].shape
+        torch.testing.assert_close(handle.a[: span.start], history[handle.name][0])
+        torch.testing.assert_close(handle.b[:, : span.start], history[handle.name][1])
+
+
+class _CountingProjectedHost(BaseSvdStrategy):
+    def __init__(self) -> None:
+        super().__init__()
+        self.projection_calls = 0
+
+    def project_gradients(self, context: SimpleNamespace) -> None:
+        self.projection_calls += 1
+        super().project_gradients(context)
+
+
+def test_bod_projected_delegates_host_projection_exactly_once() -> None:
+    model = _TinyProjectionModel()
+    host = _CountingProjectedHost()
+    strategy = EffectiveUpdateBsrStrategy(host, "shared")
+    context = _context(model, task_index=1)
+    strategy.before_task(context)
+    model(torch.ones(1, 2)).sum().backward()
+
+    strategy.project_gradients(context)
+
+    assert host.projection_calls == 1
+
+
+def test_effective_bsr_state_round_trip_restores_anchors_and_host() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "bod_projected_lora",
+        MethodConfig(name="bod_projected_lora", rank=1),
+    )
+    strategy.before_task(_context(model, task_index=1))
+    state = strategy.state_dict()
+    restored = create_method(
+        "bod_projected_lora",
+        MethodConfig(name="bod_projected_lora", rank=1),
+    )
+
+    restored.load_state_dict(state)
+
+    assert restored.mode == strategy.mode
+    assert restored.lambda_eff == strategy.lambda_eff
+    assert restored.host.state_dict() == strategy.host.state_dict()
+    assert restored.anchors.keys() == strategy.anchors.keys()
+    for name in restored.anchors:
+        torch.testing.assert_close(restored.anchors[name].a, strategy.anchors[name].a)
+        torch.testing.assert_close(restored.anchors[name].b, strategy.anchors[name].b)
