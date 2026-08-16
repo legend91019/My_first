@@ -147,6 +147,11 @@ class EffectiveUpdateBsrStrategy:
 
     def before_task(self, context: Any) -> None:
         context.method_data["historical_wide_max_k"] = self.wide_max_k
+        context.method_data["effective_bsr_loss"] = {
+            "weighted_sum": 0.0,
+            "raw_sum": 0.0,
+            "count": 0,
+        }
         self.host.before_task(context)
         handles = self._handles(context)
         if self.mode == "task_block":

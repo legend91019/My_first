@@ -1,3 +1,5 @@
+import math
+
 from sfor_cl.config.schema import RootConfig
 from sfor_cl.data.official import (
     OFFICIAL_BENCHMARK_V2,
@@ -42,6 +44,8 @@ REGISTERED_METHODS = frozenset(
         "gorp",
         "olora_bsr",
         "sd_lora_bsr",
+        "bod_projected_lora",
+        "bod_olora",
     }
 )
 
@@ -75,6 +79,14 @@ def validate_config(config: RootConfig) -> None:
         errors.append("LwF requires positive temperature and non-negative weight")
     if method.n_lora_l1_weight < 0:
         errors.append("N-LoRA effective-update L1 weight must be non-negative")
+    if method.name in {"bod_projected_lora", "bod_olora"}:
+        if (
+            not math.isfinite(method.bsr_effective_weight)
+            or method.bsr_effective_weight < 0.0
+        ):
+            errors.append("BOD-aware BSR weight must be finite and non-negative")
+        if method.bsr_wide_max_k <= method.max_k:
+            errors.append("BOD-aware BSR wide rank must exceed max_k")
     if not 0.0 < method.sd_gate_initial <= 1.0:
         errors.append("SD-LoRA gate initialization must be in (0, 1]")
     if not (

@@ -68,6 +68,8 @@ class MethodConfig:
     cl_lora_kd_weight: float = 5.0
     cl_lora_specific_orthogonality_weight: float = 1e-4
     gorp_energy: float = 0.95
+    bsr_effective_weight: float = 1.0
+    bsr_wide_max_k: int = 64
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",

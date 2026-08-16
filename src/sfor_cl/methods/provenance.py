@@ -61,5 +61,17 @@ MAIN_PROVENANCE = MappingProxyType(
         "mature_sfor": _internal("Mature SFOR"),
         "olora_bsr": _internal("O-LoRA + BSR"),
         "sd_lora_bsr": _internal("SD-LoRA + BSR"),
+        "bod_projected_lora": MethodProvenance(
+            "Projected LoRA+BSR",
+            "internal:shared-protocol",
+            "bod_bsr_v1",
+            "bod_bsr_v1_extension",
+        ),
+        "bod_olora": MethodProvenance(
+            "O-LoRA+BSR",
+            "internal:shared-protocol",
+            "bod_bsr_v1",
+            "bod_bsr_v1_extension",
+        ),
     }
 )

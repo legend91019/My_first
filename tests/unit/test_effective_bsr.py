@@ -266,3 +266,25 @@ def test_effective_bsr_state_round_trip_restores_anchors_and_host() -> None:
     for name in restored.anchors:
         torch.testing.assert_close(restored.anchors[name].a, strategy.anchors[name].a)
         torch.testing.assert_close(restored.anchors[name].b, strategy.anchors[name].b)
+
+
+def test_effective_bsr_resets_loss_diagnostics_at_each_task_start() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "bod_projected_lora",
+        MethodConfig(name="bod_projected_lora", rank=1),
+    )
+    context = _context(model, task_index=1)
+    context.method_data["effective_bsr_loss"] = {
+        "weighted_sum": 99.0,
+        "raw_sum": 99.0,
+        "count": 7,
+    }
+
+    strategy.before_task(context)
+
+    assert context.method_data["effective_bsr_loss"] == {
+        "weighted_sum": 0.0,
+        "raw_sum": 0.0,
+        "count": 0,
+    }

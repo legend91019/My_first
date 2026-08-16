@@ -1,0 +1,13 @@
+name: bod_projected_lora
+rank: 8
+alpha: 32
+dropout: 0.1
+target_modules: [q_proj, v_proj]
+tau: 0.93
+k_min: 4
+max_k: 20
+wrp: true
+freeze_b: false
+gradient_projection: true
+bsr_effective_weight: 1.0
+bsr_wide_max_k: 64

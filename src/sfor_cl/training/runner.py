@@ -103,6 +103,8 @@ def requires_feature_collector(name: str) -> bool:
         "projected_lora",
         "olora_bsr",
         "sd_lora_bsr",
+        "bod_projected_lora",
+        "bod_olora",
     }
 
 
@@ -601,6 +603,35 @@ def _lwf_loss_components(diagnostics: list[Any]) -> dict[str, float]:
     }
 
 
+def _effective_bsr_loss_components(method_data: dict[str, Any]) -> dict[str, float]:
+    diagnostics = method_data.get("effective_bsr_loss", {})
+    count = int(diagnostics.get("count", 0))
+    if count == 0:
+        return {"bsr_effective_weighted": 0.0, "bsr_effective_raw": 0.0}
+    if count < 0:
+        raise ValueError("effective-update BSR loss count cannot be negative")
+    weighted = float(diagnostics.get("weighted_sum", float("nan"))) / count
+    raw = float(diagnostics.get("raw_sum", float("nan"))) / count
+    if not math.isfinite(weighted) or not math.isfinite(raw):
+        raise FloatingPointError("effective-update BSR diagnostics are non-finite")
+    return {"bsr_effective_weighted": weighted, "bsr_effective_raw": raw}
+
+
+def _optimizer_state_bytes(optimizer: Any) -> int:
+    import torch
+
+    def tensor_bytes(value: Any) -> int:
+        if isinstance(value, torch.Tensor):
+            return int(value.numel() * value.element_size())
+        if isinstance(value, dict):
+            return sum(tensor_bytes(item) for item in value.values())
+        if isinstance(value, (list, tuple)):
+            return sum(tensor_bytes(item) for item in value)
+        return 0
+
+    return tensor_bytes(optimizer.state)
+
+
 def _evaluate_task(
     model: Any,
     tokenizer: Any,
@@ -933,6 +964,8 @@ def run_experiment(config: RootConfig) -> int:
             start = int(context.method_data.get("task_lwf_diagnostics_start", 0))
             diagnostics = context.method_data.get("lwf_diagnostics", [])[start:]
             loss_components.update(_lwf_loss_components(diagnostics))
+        if config.method.name in {"bod_projected_lora", "bod_olora"}:
+            loss_components.update(_effective_bsr_loss_components(context.method_data))
         gorp_svd = context.method_data.get("gorp_svd", [])
         collector = context.method_data.get("feature_collector")
         feature_svd = (
@@ -986,6 +1019,20 @@ def run_experiment(config: RootConfig) -> int:
                 ),
                 "feature_svd_shapes": dict(feature_svd.get("shapes", {})),
                 "feature_svd_ranks": dict(feature_svd.get("ranks", {})),
+                "feature_svd_wide_ranks": dict(
+                    feature_svd.get("wide_ranks", {})
+                ),
+            }
+        method_resources["optimizer_state_bytes"] = _optimizer_state_bytes(
+            context.optimizer
+        )
+        if config.method.name in {"bod_projected_lora", "bod_olora"}:
+            narrow = dict(feature_svd.get("ranks", {}))
+            wide = dict(feature_svd.get("wide_ranks", {}))
+            method_resources["bsr_soft_band_widths"] = {
+                name: int(wide[name]) - int(rank)
+                for name, rank in narrow.items()
+                if name in wide
             }
         svd_count = (
             int(gorp_svd[-1]["count"])
@@ -1046,6 +1093,12 @@ def run_experiment(config: RootConfig) -> int:
             scheduler_state=context.scheduler.state_dict(),
             runtime_state={
                 "projectors": context.method_data.get("projectors", {}),
+                "historical_subspaces": context.method_data.get(
+                    "historical_subspaces", {}
+                ),
+                "historical_subspaces_task_index": context.method_data.get(
+                    "historical_subspaces_task_index"
+                ),
                 "evaluation_costs": list(evaluation_costs),
                 "feature_collector": (
                     context.method_data["feature_collector"].state_dict()
