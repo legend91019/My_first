@@ -12,13 +12,19 @@ from sfor_cl.subspaces.projectors import energy_rank
 @dataclass(frozen=True, slots=True)
 class HistoricalSubspace:
     core: NDArray[np.float32]
+    wide_core: NDArray[np.float32]
     projector: NDArray[np.float32]
     singular_values: NDArray[np.float32]
     k_layer: int
+    wide_rank: int
 
 
 def adaptive_historical_subspace(
-    features: NDArray[np.floating], tau: float, k_min: int, max_k: int
+    features: NDArray[np.floating],
+    tau: float,
+    k_min: int,
+    max_k: int,
+    wide_max_k: int | None = None,
 ) -> HistoricalSubspace:
     matrix = np.asarray(features)
     if matrix.ndim != 2 or matrix.shape[0] == 0 or not np.isfinite(matrix).all():
@@ -33,16 +39,25 @@ def adaptive_historical_subspace(
             f"fro_norm={np.linalg.norm(matrix_fp64):.6g}"
         ) from exc
     k_layer = energy_rank(singular, tau, k_min, max_k)
+    wide_limit = max_k if wide_max_k is None else int(wide_max_k)
+    if wide_limit <= 0:
+        raise ValueError("wide historical rank cap must be positive")
+    wide_rank = min(wide_limit, right.shape[0])
+    if wide_rank < k_layer:
+        raise ValueError("wide historical core cannot be narrower than U_k")
     core_fp64 = right[:k_layer].T
+    wide_core_fp64 = right[:wide_rank].T
     projector = np.eye(matrix.shape[1], dtype=np.float64) - core_fp64 @ core_fp64.T
     projector = (projector + projector.T) * 0.5
     if not np.isfinite(projector).all():
         raise RuntimeError("historical feature projector contains NaN or Inf")
     return HistoricalSubspace(
         core_fp64.astype(np.float32),
+        wide_core_fp64.astype(np.float32),
         projector.astype(np.float32),
         singular.astype(np.float32),
         k_layer,
+        wide_rank,
     )
 
 
@@ -159,6 +174,51 @@ class HistoricalFeatureCollector:
         self._hooks.clear()
         self._attention_mask = None
 
+    def subspaces(
+        self,
+        tau: float,
+        k_min: int,
+        max_k: int,
+        wide_max_k: int = 64,
+    ) -> dict[str, HistoricalSubspace]:
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError(
+                "PyTorch is required to materialize historical features"
+            ) from exc
+        started = time.perf_counter()
+        results: dict[str, HistoricalSubspace] = {}
+        shapes: dict[str, tuple[int, int]] = {}
+        ranks: dict[str, int] = {}
+        wide_ranks: dict[str, int] = {}
+        for name, chunks in self.samples.items():
+            if not chunks:
+                raise RuntimeError(f"no historical features captured for {name}")
+            features = torch.cat(chunks, dim=0).numpy()
+            subspace = adaptive_historical_subspace(
+                features,
+                tau,
+                k_min,
+                max_k,
+                wide_max_k=wide_max_k,
+            )
+            results[name] = subspace
+            shapes[name] = tuple(features.shape)
+            ranks[name] = subspace.k_layer
+            wide_ranks[name] = subspace.wide_rank
+        self.last_projector_diagnostics = {
+            "count": len(results),
+            "duration_seconds": time.perf_counter() - started,
+            "shapes": shapes,
+            "ranks": ranks,
+            "wide_ranks": wide_ranks,
+            "peak_elements": max(
+                (math.prod(shape) for shape in shapes.values()), default=0
+            ),
+        }
+        return results
+
     def projectors(self, tau: float, k_min: int, max_k: int) -> dict[str, Any]:
         try:
             import torch
@@ -166,25 +226,12 @@ class HistoricalFeatureCollector:
             raise RuntimeError(
                 "PyTorch is required to materialize feature projectors"
             ) from exc
-        started = time.perf_counter()
-        results: dict[str, Any] = {}
-        shapes: dict[str, tuple[int, int]] = {}
-        ranks: dict[str, int] = {}
-        for name, chunks in self.samples.items():
-            if not chunks:
-                raise RuntimeError(f"no historical features captured for {name}")
-            features = torch.cat(chunks, dim=0).numpy()
-            subspace = adaptive_historical_subspace(features, tau, k_min, max_k)
-            results[name] = torch.from_numpy(subspace.projector)
-            shapes[name] = tuple(features.shape)
-            ranks[name] = subspace.k_layer
-        self.last_projector_diagnostics = {
-            "count": len(results),
-            "duration_seconds": time.perf_counter() - started,
-            "shapes": shapes,
-            "ranks": ranks,
-            "peak_elements": max(
-                (math.prod(shape) for shape in shapes.values()), default=0
-            ),
+        return {
+            name: torch.from_numpy(subspace.projector)
+            for name, subspace in self.subspaces(
+                tau,
+                k_min,
+                max_k,
+                wide_max_k=max_k,
+            ).items()
         }
-        return results

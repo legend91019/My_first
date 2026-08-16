@@ -45,6 +45,46 @@ class FeatureSubspaceTest(unittest.TestCase):
         self.assertEqual(result.k_layer, 2)
         np.testing.assert_allclose(result.projector @ result.core, 0.0, atol=1e-6)
 
+    def test_historical_subspace_exposes_nested_fixed_cap_wide_core(self) -> None:
+        features = np.diag(np.arange(80, 0, -1, dtype=np.float32))
+
+        result = adaptive_historical_subspace(
+            features,
+            tau=0.5,
+            k_min=2,
+            max_k=20,
+            wide_max_k=64,
+        )
+
+        self.assertEqual(result.wide_core.shape, (80, 64))
+        self.assertEqual(result.wide_rank, 64)
+        self.assertLessEqual(result.k_layer, result.wide_rank)
+        np.testing.assert_allclose(
+            result.core,
+            result.wide_core[:, : result.k_layer],
+            atol=1e-7,
+        )
+
+    def test_collector_projectors_match_structured_subspaces(self) -> None:
+        collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+        collector.samples = {
+            "layer": [torch.tensor([[3.0, 0.0], [0.0, 1.0]])]
+        }
+
+        structured = collector.subspaces(
+            tau=0.9,
+            k_min=1,
+            max_k=2,
+            wide_max_k=2,
+        )
+        projectors = collector.projectors(tau=0.9, k_min=1, max_k=2)
+
+        np.testing.assert_allclose(
+            projectors["layer"].numpy(),
+            structured["layer"].projector,
+            atol=0.0,
+        )
+
     def test_historical_subspace_svd_uses_float64_once(self) -> None:
         features = np.array(
             [[1.0e20, 1.0, 0.0], [1.0, 1.0e-20, 1.0]], dtype=np.float32
