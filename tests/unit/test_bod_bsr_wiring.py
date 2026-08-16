@@ -5,7 +5,7 @@ import torch
 
 from sfor_cl.config.schema import MethodConfig, RootConfig
 from sfor_cl.config.validate import ConfigError, validate_config
-from sfor_cl.methods.provenance import MAIN_PROVENANCE
+from sfor_cl.methods.provenance import BOD_BSR_PROVENANCE
 from sfor_cl.methods.registry import create_method
 from sfor_cl.training.runner import (
     _effective_bsr_loss_components,
@@ -35,8 +35,8 @@ def test_bod_methods_are_registered_and_use_frozen_defaults(name: str) -> None:
 def test_bod_method_provenance_has_unambiguous_extension_labels(
     name: str, label: str
 ) -> None:
-    assert MAIN_PROVENANCE[name].label == label
-    assert MAIN_PROVENANCE[name].adaptation == "bod_bsr_v1_extension"
+    assert BOD_BSR_PROVENANCE[name].label == label
+    assert BOD_BSR_PROVENANCE[name].adaptation == "bod_bsr_v1_extension"
 
 
 @pytest.mark.parametrize(

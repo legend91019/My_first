@@ -37,7 +37,7 @@ from sfor_cl.evaluation.parsers import (
 from sfor_cl.methods.cl_lora import answer_token_hidden_mse
 from sfor_cl.methods.ewc import EwcState
 from sfor_cl.methods.lwf import masked_token_kl, teacher_forward
-from sfor_cl.methods.provenance import MAIN_PROVENANCE
+from sfor_cl.methods.provenance import METHOD_PROVENANCE
 from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
@@ -806,7 +806,7 @@ def run_experiment(config: RootConfig) -> int:
         ),
     }
     store.update_manifest({"resource_costs": {"hardware": hardware}})
-    provenance = MAIN_PROVENANCE.get(config.method.name)
+    provenance = METHOD_PROVENANCE.get(config.method.name)
     if provenance is not None:
         store.update_manifest({"provenance": asdict(provenance)})
     protocol_audit = ProtocolAudit(config.method.name)
