@@ -56,6 +56,15 @@ def completed_result_matches(cell_root: Path, contract: dict[str, object]) -> bo
     return manifest.get("status") == "complete" and manifest.get("contract") == contract
 
 
+def read_deployment_identity(path: Path) -> dict[str, str]:
+    record = _read_json(path)
+    fields = ("commit", "tree", "archive_sha256")
+    identity = {field: record.get(field) for field in fields}
+    if not all(isinstance(value, str) and value for value in identity.values()):
+        raise ValueError(f"incomplete MMLU deployment identity: {path}")
+    return {field: str(identity[field]) for field in fields}
+
+
 def discover_mmlu_checkpoints(source_root: Path) -> tuple[MMLUCheckpoint, ...]:
     """Return exactly the twelve approved final adapters under ``source_root``.
 

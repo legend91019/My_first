@@ -6,6 +6,7 @@ from sfor_cl.runtime.mmlu_experiments import (
     MMLU_NAMESPACE,
     build_mmlu_jobs,
     completed_result_matches,
+    read_deployment_identity,
 )
 
 
@@ -41,3 +42,17 @@ def test_skip_requires_complete_result_with_exact_contract(tmp_path):
     assert not completed_result_matches(
         tmp_path, {"namespace": MMLU_NAMESPACE, "asset_hash": "asset-b"}
     )
+
+
+def test_deployment_identity_is_read_from_frozen_record(tmp_path):
+    record = tmp_path / "DEPLOYMENT.json"
+    record.write_text(
+        json.dumps({"commit": "abc123", "tree": "tree123", "archive_sha256": "sha123"}),
+        encoding="utf-8",
+    )
+
+    assert read_deployment_identity(record) == {
+        "commit": "abc123",
+        "tree": "tree123",
+        "archive_sha256": "sha123",
+    }

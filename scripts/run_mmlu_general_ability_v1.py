@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,6 +22,7 @@ from sfor_cl.runtime.mmlu_experiments import (
     build_mmlu_jobs,
     completed_result_matches,
     discover_mmlu_checkpoints,
+    read_deployment_identity,
 )
 
 
@@ -86,22 +86,6 @@ def _atomic_json(path: Path, value: object) -> None:
         json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     os.replace(temporary, path)
-
-
-def _git_identity() -> dict[str, str]:
-    def read(*args: str) -> str:
-        result = subprocess.run(
-            ["git", *args], check=True, capture_output=True, text=True
-        )
-        return result.stdout.strip()
-
-    try:
-        return {
-            "commit": read("rev-parse", "HEAD"),
-            "tree": read("write-tree"),
-        }
-    except (OSError, subprocess.CalledProcessError):
-        return {"commit": "unavailable", "tree": "unavailable"}
 
 
 def _contract(job: Any, asset_manifest: dict[str, Any], code: dict[str, str]) -> dict[str, Any]:
@@ -174,7 +158,7 @@ def run(args: argparse.Namespace) -> int:
     examples = load_mmlu_test_examples(args.asset_root)
     checkpoints = discover_mmlu_checkpoints(args.source_root)
     jobs = build_mmlu_jobs(checkpoints)
-    code = _git_identity()
+    code = read_deployment_identity(args.deployment_record)
     if args.dry_run:
         print(json.dumps({"jobs": [job.cell_id for job in jobs]}, indent=2))
         return 0
@@ -246,6 +230,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--model-path", type=Path, required=True)
+    parser.add_argument("--deployment-record", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
