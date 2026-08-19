@@ -281,11 +281,14 @@ class MechanismTraceController:
             )
         aggregate = aggregate_layer_traces(traces)
         endpoint = local_step in {0, int(context.planned_task_steps)}
-        free_score = (
-            self.free_generation_evaluator()
-            if endpoint and self.free_generation_evaluator is not None
-            else None
-        )
+        if endpoint and self.free_generation_evaluator is not None:
+            if self.feature_collector is None:
+                free_score = self.free_generation_evaluator()
+            else:
+                with self.feature_collector.suspend_capture():
+                    free_score = self.free_generation_evaluator()
+        else:
+            free_score = None
         probe = evaluate_probe(
             self.model,
             self.probe_batches,

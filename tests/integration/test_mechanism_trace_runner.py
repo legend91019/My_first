@@ -6,6 +6,7 @@ import torch
 from torch import nn
 
 from sfor_cl.probes.dataset import ProbeAssetManifest
+from sfor_cl.subspaces.features import HistoricalFeatureCollector
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
 from sfor_cl.training.mechanism_trace import MechanismTraceController
 from tests.unit.test_sd_lora import TinyPeftLayer
@@ -29,10 +30,18 @@ class _TinyCausalLora(nn.Module):
 
 
 class _NoOpStrategy:
+    def __init__(self, collector=None, model=None) -> None:
+        self.collector = collector
+        self.model = model
+
     def on_sequence_start(self, context):
         return None
 
     def before_task(self, context):
+        if context.task_index == 1 and self.collector is not None:
+            from sfor_cl.models.adapters import iter_peft_lora_handles
+
+            self.collector.attach(list(iter_peft_lora_handles(self.model)))
         return None
 
     def build_optimizer(self, parameters, trainer):
@@ -168,3 +177,43 @@ def test_two_task_trace_records_start_intervals_final_and_resumable_anchor(
     )
     restored.load_anchor(tmp_path / "mechanism_anchor.safetensors")
     assert restored.anchor_hash == controller.anchor_hash
+
+
+def test_free_generation_trace_probe_does_not_require_feature_collector_mask() -> None:
+    model = _TinyCausalLora()
+    collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+    controller = MechanismTraceController(
+        model=model,
+        method="projected_lora_wrp",
+        seed=42,
+        trace_task_index=1,
+        interval=2,
+        probe_batches=[_probe_batch()],
+        option_token_paths=((2, 3), (4, 5)),
+        device=torch.device("cpu"),
+        probe_manifest=_manifest(),
+        free_generation_evaluator=lambda: float(
+            0.5
+        ),
+        feature_collector=collector,
+    )
+    controller.capture_task1_anchor(
+        old_bases={"block.q_proj": torch.tensor([[1.0], [0.0]])}
+    )
+    from sfor_cl.models.adapters import iter_peft_lora_handles
+
+    collector.attach(list(iter_peft_lora_handles(model)))
+    controller.on_task_started(
+        type(
+            "Context",
+            (),
+            {
+                "task_index": 1,
+                "task_optimizer_step": 0,
+                "sequence_optimizer_step": 1,
+                "task_name": "task_2",
+                "planned_task_steps": 5,
+            },
+        )()
+    )
+    assert collector._capture_enabled is True

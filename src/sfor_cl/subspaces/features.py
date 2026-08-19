@@ -1,5 +1,6 @@
 import math
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -70,6 +71,7 @@ class HistoricalFeatureCollector:
         self._task_counts: dict[str, int] = {}
         self._hooks: list[Any] = []
         self._attention_mask: Any | None = None
+        self._capture_enabled = True
         self.last_projector_diagnostics: dict[str, Any] = {}
 
     def state_dict(self) -> dict[str, Any]:
@@ -125,6 +127,8 @@ class HistoricalFeatureCollector:
             import torch
         except ImportError as exc:
             raise RuntimeError("PyTorch is required to collect features") from exc
+        if not self._capture_enabled:
+            return
         if self._attention_mask is None:
             raise RuntimeError("set attention mask before collecting features")
         if features.ndim != 3 or tuple(features.shape[:2]) != tuple(
@@ -173,6 +177,15 @@ class HistoricalFeatureCollector:
             hook.remove()
         self._hooks.clear()
         self._attention_mask = None
+
+    @contextmanager
+    def suspend_capture(self):
+        previous = self._capture_enabled
+        self._capture_enabled = False
+        try:
+            yield
+        finally:
+            self._capture_enabled = previous
 
     def subspaces(
         self,
