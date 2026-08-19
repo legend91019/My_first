@@ -39,6 +39,7 @@ class MechanismTraceController:
         wrp_violations_getter: (
             Callable[[], dict[str, tuple[float, float]]] | None
         ) = None,
+        feature_collector: Any | None = None,
     ) -> None:
         if trace_task_index <= 0:
             raise ValueError("mechanism tracing requires a historical task")
@@ -57,6 +58,7 @@ class MechanismTraceController:
         self.probe_manifest = probe_manifest
         self.free_generation_evaluator = free_generation_evaluator
         self.wrp_violations_getter = wrp_violations_getter
+        self.feature_collector = feature_collector
         self.factor_anchors: dict[str, LayerFactorAnchor] = {}
         self.old_bases: dict[str, Any] = {}
         self.probe_anchor: ProbeLogitAnchor | None = None
@@ -66,6 +68,9 @@ class MechanismTraceController:
         self.steps = ProbeRecorder()
         self.layers = ProbeRecorder()
         self._recorded_steps: set[int] = set()
+
+    def bind_feature_collector(self, collector: Any) -> None:
+        self.feature_collector = collector
 
     def capture_task1_anchor(self, *, old_bases: dict[str, Any]) -> None:
         import torch
@@ -94,7 +99,10 @@ class MechanismTraceController:
             for name, basis in old_bases.items()
         }
         self.probe_anchor = capture_probe_anchor(
-            self.model, self.probe_batches, device=self.device
+            self.model,
+            self.probe_batches,
+            device=self.device,
+            feature_collector=self.feature_collector,
         )
         anchor_metrics = evaluate_probe(
             self.model,
@@ -102,6 +110,7 @@ class MechanismTraceController:
             self.probe_anchor,
             device=self.device,
             option_token_paths=self.option_token_paths,
+            feature_collector=self.feature_collector,
         )
         self.anchor_loss = anchor_metrics.loss
         self.anchor_accuracy = anchor_metrics.diagnostic_accuracy
@@ -284,6 +293,7 @@ class MechanismTraceController:
             device=self.device,
             option_token_paths=self.option_token_paths,
             free_generation_exact_match=free_score,
+            feature_collector=self.feature_collector,
         )
         violations = (
             self.wrp_violations_getter()

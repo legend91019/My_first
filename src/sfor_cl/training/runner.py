@@ -1580,6 +1580,8 @@ def run_experiment(config: RootConfig) -> int:
         feature_collector = HistoricalFeatureCollector(256)
     if feature_collector is not None:
         engine.context.method_data["feature_collector"] = feature_collector
+        if trace_controller is not None:
+            trace_controller.bind_feature_collector(feature_collector)
     if config.method.name == "ewc":
 
         def estimate_fisher(task_name: str) -> EwcState:

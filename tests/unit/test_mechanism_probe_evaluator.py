@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from sfor_cl.probes.evaluator import capture_probe_anchor, evaluate_probe
+from sfor_cl.subspaces.features import HistoricalFeatureCollector
 
 
 class _TableModel(torch.nn.Module):
@@ -14,6 +15,17 @@ class _TableModel(torch.nn.Module):
     def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor):
         batch = input_ids.shape[0]
         return SimpleNamespace(logits=self.table[:batch].clone())
+
+
+class _HookedTableModel(_TableModel):
+    def __init__(self, logits: torch.Tensor) -> None:
+        super().__init__(logits)
+        self.projection = torch.nn.Linear(3, 3, bias=False)
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor):
+        hidden = torch.nn.functional.one_hot(input_ids % 3, num_classes=3).float()
+        self.projection(hidden)
+        return super().forward(input_ids, attention_mask)
 
 
 def _batch() -> dict[str, torch.Tensor]:
@@ -97,3 +109,35 @@ def test_probe_alignment_changes_are_rejected() -> None:
             device=torch.device("cpu"),
             option_token_paths=((3, 4), (5, 6)),
         )
+
+
+def test_probe_forwards_do_not_pollute_active_historical_collector() -> None:
+    batch = _batch()
+    batches = [batch]
+    model = _HookedTableModel(_perfect_logits())
+    collector = HistoricalFeatureCollector(sample_budget_per_layer=8)
+    collector.attach([SimpleNamespace(name="projection", layer=model.projection)])
+
+    anchor = capture_probe_anchor(
+        model,
+        batches,
+        device=torch.device("cpu"),
+        feature_collector=collector,
+    )
+    result = evaluate_probe(
+        model,
+        batches,
+        anchor,
+        device=torch.device("cpu"),
+        option_token_paths=((3, 4), (5, 6)),
+        feature_collector=collector,
+    )
+
+    assert result.full_vocab_kl == pytest.approx(0.0, abs=1e-8)
+    assert collector.samples["projection"] == []
+    assert len(collector._hooks) == 1
+
+    collector.set_attention_mask(batch["attention_mask"])
+    model(batch["input_ids"], batch["attention_mask"])
+    collector.set_attention_mask(None)
+    assert collector.samples["projection"]

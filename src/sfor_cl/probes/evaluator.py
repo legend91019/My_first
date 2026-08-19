@@ -49,11 +49,24 @@ def _answer_rows(logits: Any, labels: Any) -> tuple[Any, Any, tuple[int, ...]]:
     return selected_logits, selected_targets, lengths
 
 
-def _forward_answer_rows(model: Any, batch: dict[str, Any], device: Any):
+def _forward_answer_rows(
+    model: Any,
+    batch: dict[str, Any],
+    device: Any,
+    feature_collector: Any | None = None,
+):
     moved = _move_batch(batch, device)
-    outputs = model(
-        input_ids=moved["input_ids"], attention_mask=moved["attention_mask"]
-    )
+    if feature_collector is not None:
+        feature_collector.set_attention_mask(
+            moved["attention_mask"].new_zeros(moved["attention_mask"].shape)
+        )
+    try:
+        outputs = model(
+            input_ids=moved["input_ids"], attention_mask=moved["attention_mask"]
+        )
+    finally:
+        if feature_collector is not None:
+            feature_collector.set_attention_mask(None)
     return _answer_rows(outputs.logits, moved["labels"])
 
 
@@ -75,6 +88,7 @@ def capture_probe_anchor(
     *,
     device: Any,
     storage_dtype: Any | None = None,
+    feature_collector: Any | None = None,
 ) -> ProbeLogitAnchor:
     import torch
 
@@ -84,7 +98,9 @@ def capture_probe_anchor(
     lengths: list[tuple[int, ...]] = []
     with _with_preserved_mode(model), torch.inference_mode():
         for batch in batches:
-            selected, target, batch_lengths = _forward_answer_rows(model, batch, device)
+            selected, target, batch_lengths = _forward_answer_rows(
+                model, batch, device, feature_collector
+            )
             logits.append(selected.detach().to(device="cpu", dtype=dtype).contiguous())
             targets.append(target.detach().to(device="cpu").contiguous())
             lengths.append(batch_lengths)
@@ -119,6 +135,7 @@ def evaluate_probe(
     device: Any,
     option_token_paths: tuple[tuple[int, ...], ...],
     free_generation_exact_match: float | None = None,
+    feature_collector: Any | None = None,
 ) -> ProbeEvaluation:
     import torch
     import torch.nn.functional as functional
@@ -139,7 +156,9 @@ def evaluate_probe(
         for batch_index, batch in enumerate(batches):
             if batch_index >= len(anchor.logits):
                 raise ValueError("probe batch count changed after anchor capture")
-            current, targets, lengths = _forward_answer_rows(model, batch, device)
+            current, targets, lengths = _forward_answer_rows(
+                model, batch, device, feature_collector
+            )
             reference = anchor.logits[batch_index]
             expected_targets = anchor.targets[batch_index]
             if lengths != anchor.sample_lengths[batch_index]:
