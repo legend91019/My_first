@@ -43,12 +43,6 @@ VALIDATION_GRIDS = {
         {"inflora_lambda_start": 0.97, "inflora_lambda_end": 0.99},
         {"inflora_lambda_start": 0.98, "inflora_lambda_end": 0.99},
     ),
-    "cl_lora": (
-        {"cl_kd_weight": 1.0},
-        {"cl_kd_weight": 2.5},
-        {"cl_kd_weight": 5.0},
-        {"cl_kd_weight": 10.0},
-    ),
     "gorp": (
         {"gorp_energy": 0.90},
         {"gorp_energy": 0.93},
@@ -80,13 +74,15 @@ MAIN_SELECTION_METHODS = (
     "n_lora",
     "sd_lora",
     "inflora",
-    "cl_lora",
     "gorp",
     "sfor",
     "mature_sfor",
     "olora_bsr",
     "sd_lora_bsr",
 )
+EXCLUDED_MAIN_METHODS = {
+    "cl_lora": "excluded after failed causal-LM fidelity gate",
+}
 _METHOD_FIELD_ALIASES = {"cl_kd_weight": "cl_lora_kd_weight"}
 _SELECTION_BENCHMARK = "official_cl_benchmark_v3"
 _DEPLOYMENT_KEYS = ("commit_sha", "tree_sha", "archive_sha256")
@@ -396,6 +392,7 @@ def build_validation_selection_lock(
         "shared_config": shared_contract["shared_config"],
         "shared_config_hash": shared_contract["shared_config_hash"],
         "deployment_identity": shared_contract["deployment_identity"],
+        "excluded_methods": EXCLUDED_MAIN_METHODS,
         "methods": methods,
     }
     lock["contract_hash"] = config_hash(
@@ -627,6 +624,8 @@ def _validated_lock(
     methods = lock.get("methods")
     if lock.get("schema_version") != 3:
         raise ValueError("selection lock must use schema 3")
+    if lock.get("excluded_methods") != EXCLUDED_MAIN_METHODS:
+        raise ValueError("selection lock excluded methods differ")
     if not isinstance(methods, dict) or set(methods) != set(
         MAIN_SELECTION_METHODS
     ):

@@ -26,11 +26,11 @@ micro batch 1、gradient accumulation 8、AdamW、learning rate 1e-4、
 weight decay 0、constant scheduler、warmup 0、最大输入长度 512、
 评估 batch 4、最大生成长度 50。模型 seed 为 42、2026、38。
 
-主表有 16 种方法、Qwen3-4B/8B、三个 order 和三个 seed，共 288 cells。
+主表有 15 种方法、Qwen3-4B/8B、三个 order 和三个 seed，共 270 cells。CL-LoRA 因 causal-LM 忠实度门禁失败而排除。
 每个 order 先对三个 seed 计算 mean +/- std，再报告三个 order 的 Avg。
 LA、BWT、FM 和非法输出率使用相同聚合边界。
 
-十种可调方法各有四个预声明候选，共 40 个 validation cells，只使用
+九种可调方法各有四个预声明候选，共 36 个 validation cells，只使用
 Qwen3-4B、Order 1、seed 42 的确定性 10% training holdout。Seq-LoRA、
 IncLoRA、Replay-5%、Projected LoRA、SD-LoRA 和 Mature SFOR 使用冻结的
 论文值/预声明默认值。schema-3 selection lock 绑定所有候选分数、获胜
@@ -38,7 +38,7 @@ candidate、source run/config、共享配置、数据资产和部署身份。
 
 正式启动前必须重新校验 `DEPLOYMENT.json` 中每个 tracked file 的大小和
 SHA-256。完整主表聚合只接受同一个 selection lock 和同一个
-commit/tree/archive 身份下的精确 288-cell 网格；9-cell 方法组只能用于单组聚合。
+commit/tree/archive 身份下的精确 270-cell 网格；9-cell 方法组只能用于单组聚合。
 
 ## English
 
@@ -58,14 +58,17 @@ micro batch 1, gradient accumulation 8, AdamW at 1e-4, weight decay 0,
 constant scheduling with no warmup, max input length 512, evaluation batch 4,
 and max generation length 50. Seeds are 42, 2026, and 38.
 
-The exact main grid is 16 methods x 2 models x 3 orders x 3 seeds = 288 cells.
+The released main grid is 15 methods x 2 models x 3 orders x 3 seeds = 270 cells.
+CL-LoRA remains available as failed causal-LM adaptation evidence but is
+excluded from validation selection and the released main table after its v3
+fidelity gate showed systematic final-stage cross-task interference.
 Each order reports three-seed mean +/- std before the three order means are
 averaged. AA, LA, BWT, FM, and invalid-output rates use the same boundary.
 
-Forty validation cells cover four candidates for each of ten tunable methods
+Thirty-six validation cells cover four candidates for each of nine tunable methods
 on a deterministic Qwen3-4B, Order-1, seed-42 training holdout. The schema-3
 selection lock binds every candidate score and source, the deterministic
 winner, shared protocol, assets, and deployment identity. Execution rehashes
 every deployed tracked file. Full-table aggregation requires the exact
-288-cell grid from one lock and one commit/tree/archive deployment; a 9-cell
+270-cell grid from one lock and one commit/tree/archive deployment; a 9-cell
 method group is diagnostic aggregation only.

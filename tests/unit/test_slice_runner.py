@@ -62,7 +62,8 @@ class SliceRunnerTest(unittest.TestCase):
             seed=42,
         )
 
-        self.assertEqual(len(cells), 16)
+        self.assertEqual(len(cells), 15)
+        self.assertNotIn("cl_lora", {cell.method for cell in cells})
         self.assertEqual(
             tuple(cell.method for cell in cells),
             (
@@ -76,7 +77,6 @@ class SliceRunnerTest(unittest.TestCase):
                 "n_lora",
                 "sd_lora",
                 "inflora",
-                "cl_lora",
                 "gorp",
                 "sfor",
                 "mature_sfor",
@@ -160,6 +160,46 @@ class SliceRunnerTest(unittest.TestCase):
 
         self.assertEqual(completed, {cell.cell_id})
 
+    def test_completed_cells_match_a_custom_output_root(self) -> None:
+        cell = select_cells(
+            "main",
+            model="qwen3_4b_base",
+            benchmark="official_cl_benchmark_v3",
+            method="seq_lora",
+            order="order_1",
+            seed=42,
+        )[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            overrides = cell.command().split()[4:]
+            overrides.append(f"experiment.output_root={root.as_posix()}")
+            expected = asdict(compose_paper_config(overrides))
+            valid = root / "valid"
+            (valid / "metrics").mkdir(parents=True)
+            (valid / "metrics" / "task_score_matrix.csv").write_text("score")
+            (valid / "metrics" / "summary.json").write_text("{}")
+            for index, task in enumerate(expected["benchmark"]["tasks"]):
+                stage = valid / "stages" / f"stage_{index + 1:02d}"
+                stage.mkdir(parents=True)
+                (stage / "stage.json").write_text(
+                    json.dumps({"stage_index": index, "task": task["name"]})
+                )
+                (stage / "training_state.pt").write_bytes(b"checkpoint")
+            (valid / "manifest.json").write_text(
+                json.dumps(
+                    {"status": "complete", "config_hash": config_hash(expected)}
+                )
+            )
+            (valid / "resolved_config.yaml").write_text(json.dumps(expected))
+
+            completed = completed_cell_ids(
+                root,
+                (cell,),
+                output_root=root,
+            )
+
+        self.assertEqual(completed, {cell.cell_id})
+
     def test_build_command_replaces_python_executable(self) -> None:
         cells = select_cells(
             "main",
@@ -174,6 +214,24 @@ class SliceRunnerTest(unittest.TestCase):
         self.assertEqual(command[0], "/opt/env/bin/python")
         self.assertEqual(command[1:4], ["-m", "sfor_cl.cli", "run"])
         self.assertIn("experiment.variant=main_outcomes", command)
+
+    def test_build_command_propagates_output_root(self) -> None:
+        cells = select_cells(
+            "main",
+            model="qwen3_4b_base",
+            benchmark="official_cl_benchmark_v3",
+            method="seq_lora",
+            order="order_1",
+            seed=42,
+        )
+
+        command = build_command(
+            cells[0],
+            "/opt/env/bin/python",
+            output_root=Path("/tmp/custom-runs"),
+        )
+
+        self.assertIn("experiment.output_root=/tmp/custom-runs", command)
 
     def test_main_execution_requires_a_selection_lock(self) -> None:
         cells = select_cells(
@@ -251,6 +309,67 @@ class SliceRunnerTest(unittest.TestCase):
         apply_lock.assert_called_once_with(
             cells, lock, deployment_identity=DEPLOYMENT_IDENTITY
         )
+
+    def test_mechanism_execution_records_the_current_deployment(self) -> None:
+        cells = select_cells(
+            "mechanism_trace_v1", method="projected_lora", seed=42
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = prepare_execution_cells(
+                "mechanism_trace_v1",
+                cells,
+                root / "unused.json",
+                _deployment_record(root),
+            )
+
+        self.assertIn(
+            'experiment.deployment_commit="' + "1" * 40 + '"',
+            selected[0].overrides,
+        )
+
+    def test_two_task_mechanism_cell_is_complete_with_trace_artifacts(self) -> None:
+        cell = select_cells(
+            "mechanism_trace_v1", method="projected_lora", seed=42
+        )[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            overrides = cell.command().split()[4:]
+            overrides.append(f"experiment.output_root={root.as_posix()}")
+            expected = asdict(compose_paper_config(overrides))
+            valid = root / "valid"
+            (valid / "metrics").mkdir(parents=True)
+            (valid / "metrics" / "task_score_matrix.csv").write_text("score")
+            (valid / "metrics" / "summary.json").write_text("{}")
+            for index, task in enumerate(expected["benchmark"]["tasks"][:2]):
+                stage = valid / "stages" / f"stage_{index + 1:02d}"
+                stage.mkdir(parents=True)
+                (stage / "stage.json").write_text(
+                    json.dumps({"stage_index": index, "task": task["name"]})
+                )
+                (stage / "training_state.pt").write_bytes(b"checkpoint")
+            (valid / "stages" / "stage_01" / "mechanism_anchor.safetensors").write_bytes(
+                b"anchor"
+            )
+            (valid / "probes").mkdir()
+            for name in (
+                "task2_steps.parquet",
+                "layers.parquet",
+                "probe_manifest.json",
+            ):
+                (valid / "probes" / name).write_bytes(b"trace")
+            (valid / "manifest.json").write_text(
+                json.dumps(
+                    {"status": "complete", "config_hash": config_hash(expected)}
+                )
+            )
+            (valid / "resolved_config.yaml").write_text(json.dumps(expected))
+
+            completed = completed_cell_ids(
+                root, (cell,), output_root=root
+            )
+
+        self.assertEqual(completed, {cell.cell_id})
 
 
 if __name__ == "__main__":

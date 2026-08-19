@@ -35,7 +35,10 @@ def select_cells(
 
 
 def completed_cell_ids(
-    runs_root: Path, cells: Iterable[ExperimentCell] | None = None
+    runs_root: Path,
+    cells: Iterable[ExperimentCell] | None = None,
+    *,
+    output_root: Path | None = None,
 ) -> set[str]:
     completed: set[str] = set()
     if not runs_root.is_dir():
@@ -44,10 +47,14 @@ def completed_cell_ids(
     if cells is not None:
         from sfor_cl.config.presets import compose_paper_config
 
-        expected = {
-            cell.cell_id: asdict(compose_paper_config(cell.command().split()[4:]))
-            for cell in cells
-        }
+        expected = {}
+        for cell in cells:
+            overrides = cell.command().split()[4:]
+            if output_root is not None:
+                overrides.append(
+                    f"experiment.output_root={output_root.as_posix()}"
+                )
+            expected[cell.cell_id] = asdict(compose_paper_config(overrides))
     for manifest_path in runs_root.glob("*/manifest.json"):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -88,6 +95,10 @@ def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
     if not all(path.is_file() for path in required):
         return False
     tasks = config.get("benchmark", {}).get("tasks", [])
+    experiment = config.get("experiment", {})
+    max_tasks = experiment.get("max_tasks") if isinstance(experiment, dict) else None
+    if max_tasks is not None:
+        tasks = tasks[: int(max_tasks)]
     for index, task in enumerate(tasks):
         stage = run_root / "stages" / f"stage_{index + 1:02d}"
         if not (stage / "training_state.pt").is_file():
@@ -100,12 +111,29 @@ def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
             "name"
         ):
             return False
+    variant = experiment.get("variant") if isinstance(experiment, dict) else None
+    if variant in {"mechanism_trace_v1", "projected_ablation_v1"}:
+        required_trace = (
+            run_root / "stages" / "stage_01" / "mechanism_anchor.safetensors",
+            run_root / "probes" / "task2_steps.parquet",
+            run_root / "probes" / "layers.parquet",
+            run_root / "probes" / "probe_manifest.json",
+        )
+        if not all(path.is_file() for path in required_trace):
+            return False
     return True
 
 
-def build_command(cell: ExperimentCell, python_executable: str) -> list[str]:
+def build_command(
+    cell: ExperimentCell,
+    python_executable: str,
+    output_root: Path | None = None,
+) -> list[str]:
     original = cell.command().split()
-    return [python_executable, *original[1:]]
+    command = [python_executable, *original[1:]]
+    if output_root is not None:
+        command.append(f"experiment.output_root={output_root.as_posix()}")
+    return command
 
 
 def run_cells(
@@ -117,7 +145,11 @@ def run_cells(
     logs_root: Path,
 ) -> tuple[str, ...]:
     cells = tuple(cells)
-    completed = completed_cell_ids(runs_root, cells)
+    completed = completed_cell_ids(
+        runs_root,
+        cells,
+        output_root=runs_root,
+    )
     logs_root.mkdir(parents=True, exist_ok=True)
     skipped: list[str] = []
     for cell in cells:
@@ -125,7 +157,7 @@ def run_cells(
             print(f"SKIP complete {cell.cell_id}")
             skipped.append(cell.cell_id)
             continue
-        command = build_command(cell, python_executable)
+        command = build_command(cell, python_executable, output_root=runs_root)
         log_path = logs_root / f"{cell.cell_id}.log"
         print(f"RUN {cell.cell_id}: {' '.join(command)}")
         with log_path.open("a", encoding="utf-8") as stream:

@@ -10,6 +10,7 @@ from sfor_cl.runtime.manifest import RunStore, config_hash
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
 from sfor_cl.runtime.slice_runner import select_cells
 from sfor_cl.runtime.validation_selection import (
+    EXCLUDED_MAIN_METHODS,
     VALIDATION_GRIDS,
     CandidateResult,
     apply_validation_selection_lock,
@@ -256,7 +257,12 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
     assert lock["lock_hash"] == config_hash(
         {key: value for key, value in lock.items() if key != "lock_hash"}
     )
-    assert len(lock["methods"]) == 16
+    assert len(lock["methods"]) == 15
+    assert lock["excluded_methods"] == EXCLUDED_MAIN_METHODS
+    assert lock["excluded_methods"] == {
+        "cl_lora": "excluded after failed causal-LM fidelity gate"
+    }
+    assert len(expand_revision_recipe("baseline_validation")) == 36
     assert lock["methods"]["inc_lora"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["mature_sfor"]["selection_mode"] == "fixed_official"
     assert lock["methods"]["ewc"]["selection_mode"] == "validation_selected"

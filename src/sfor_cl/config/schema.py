@@ -121,6 +121,9 @@ class ProbeConfig:
     representation_drift: bool = True
     projection_energy: bool = True
     fisher_quadratic: bool = False
+    analysis_seed: int = 1729
+    batch_size: int = 2
+    trace_task_index: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +143,7 @@ class ExperimentConfig:
     deployment_commit: str = ""
     deployment_tree: str = ""
     deployment_archive_sha256: str = ""
+    max_tasks: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

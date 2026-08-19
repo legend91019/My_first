@@ -21,7 +21,6 @@ MAIN_TABLE_METHODS = (
     "n_lora",
     "sd_lora",
     "inflora",
-    "cl_lora",
     "gorp",
     "sfor",
     "mature_sfor",
@@ -172,8 +171,8 @@ def aggregate_main_table(
         )
         for row in cells
     }
-    if len(cells) != 288 or len(actual_axes) != 288 or actual_axes != expected_axes:
-        raise ValueError("complete main-table aggregation requires exactly 288 cells")
+    if len(cells) != 270 or len(actual_axes) != 270 or actual_axes != expected_axes:
+        raise ValueError("complete main-table aggregation requires exactly 270 cells")
     identities = {_main_identity(row) for row in cells}
     if len(identities) != 1:
         raise ValueError("main-table cells do not share one run identity")

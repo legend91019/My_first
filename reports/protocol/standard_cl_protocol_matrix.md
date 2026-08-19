@@ -7,8 +7,10 @@ Asset layer: immutable `official_cl_benchmark_v1` files, asset hash `2479ca9a886
 Status: protocol repaired and code-tested. The Qwen3-4B Seq-LoRA, Replay-5%,
 LwF, EWC, and O-LoRA faithful cells passed their applicable protocol and
 implementation gates, closing the five-method Order-1/seed-42 anchor.
-Groups A/B/C and the 288-cell grid are not released; Projected LoRA and SFOR
-remain paused for the anchor review.
+The staged gates for 13 methods are complete. CL-LoRA is excluded after its
+v3 causal-LM adaptation produced `AA=0.460625`, `BWT=-0.467000`, and
+`946/7900` invalid validation outputs. The released grid therefore contains
+15 methods and 270 cells; it still requires one deployment-bound selection lock.
 
 Legacy namespace: `standard_cl_4` remains historical only and is excluded from every new report.
 

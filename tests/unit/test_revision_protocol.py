@@ -323,7 +323,8 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(
             {cell.order for cell in cells}, {"order_1", "order_2", "order_3"}
         )
-        self.assertEqual(len(cells), 288)
+        self.assertEqual(len(cells), 270)
+        self.assertNotIn("cl_lora", {cell.method for cell in cells})
         counts = {
             method: sum(cell.method == method for cell in cells)
             for method in {cell.method for cell in cells}
@@ -337,7 +338,7 @@ class RevisionProtocolTest(unittest.TestCase):
 
         report = audit(expand_revision_recipe("main"))
 
-        self.assertEqual(report["cell_count"], 288)
+        self.assertEqual(report["cell_count"], 270)
         self.assertEqual(report["cells_per_method"], 18)
         self.assertEqual(report["benchmark"], "official_cl_benchmark_v3")
         self.assertEqual(report["models"], ("qwen3_4b_base", "qwen3_8b_base"))
@@ -363,7 +364,8 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(main["orders"], ["order_1", "order_2", "order_3"])
         self.assertEqual(main["seeds"], [42, 2026, 38])
         self.assertEqual(main["methods"], list(dict.fromkeys(c.method for c in cells)))
-        self.assertEqual(len(main["methods"]), 16)
+        self.assertEqual(len(main["methods"]), 15)
+        self.assertNotIn("cl_lora", main["methods"])
 
     def test_every_main_cell_resolves_the_faithful_v3_protocol(self) -> None:
         for cell in expand_revision_recipe("main"):
@@ -454,7 +456,8 @@ class RevisionProtocolTest(unittest.TestCase):
         self,
     ) -> None:
         cells = expand_revision_recipe("baseline_validation")
-        self.assertEqual(len(cells), 40)
+        self.assertEqual(len(cells), 36)
+        self.assertNotIn("cl_lora", {cell.method for cell in cells})
         self.assertEqual({cell.variant for cell in cells}, {"validation_only"})
         counts = {
             method: sum(cell.method == method for cell in cells)

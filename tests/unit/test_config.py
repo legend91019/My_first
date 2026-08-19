@@ -71,6 +71,30 @@ class ConfigValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "precision"):
             validate_config(config)
 
+    def test_mechanism_trace_contract_fields_compose_and_validate(self) -> None:
+        from sfor_cl.config.presets import compose_paper_config
+
+        config = compose_paper_config(
+            [
+                "model=qwen3_8b_base",
+                "benchmark=official_cl_benchmark_v3",
+                "experiment.variant=mechanism_trace_v1",
+                "experiment.max_tasks=2",
+                "probe.anchor_samples=512",
+                "probe.logit_anchor_samples=512",
+                "probe.every_optimizer_steps=10",
+                "probe.analysis_seed=1729",
+                "probe.batch_size=2",
+                "probe.trace_task_index=1",
+            ]
+        )
+
+        self.assertEqual(config.experiment.max_tasks, 2)
+        self.assertEqual(config.probe.anchor_samples, 512)
+        self.assertEqual(config.probe.analysis_seed, 1729)
+        self.assertEqual(config.probe.batch_size, 2)
+        self.assertEqual(config.probe.trace_task_index, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

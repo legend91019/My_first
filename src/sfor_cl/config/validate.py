@@ -34,6 +34,8 @@ REGISTERED_METHODS = frozenset(
         "ewc",
         "base_svd",
         "projected_lora",
+        "projected_lora_wrp",
+        "projected_lora_freeze_b",
         "adaptive_svd_ft",
         "olora",
         "sfor",
@@ -46,6 +48,7 @@ REGISTERED_METHODS = frozenset(
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
+        "olora_wrp_diagnostic",
     }
 )
 
@@ -132,12 +135,22 @@ def validate_config(config: RootConfig) -> None:
         errors.append("probe interval must be positive")
     if config.probe.anchor_samples <= 0 or config.probe.logit_anchor_samples <= 0:
         errors.append("probe anchor sample counts must be positive")
+    if config.probe.batch_size <= 0:
+        errors.append("probe batch size must be positive")
+    if config.probe.analysis_seed < 0:
+        errors.append("probe analysis seed must be non-negative")
+    if not 0 <= config.probe.trace_task_index < len(config.benchmark.tasks):
+        errors.append("probe trace task index must select a benchmark task")
     if config.probe.fisher_quadratic:
         errors.append(
             "Fisher quadratic runtime probe is not implemented for rank expansion"
         )
     if config.experiment.paper_run and config.trainer.effective_batch_size != 8:
         errors.append("paper effective batch size must equal 8")
+    if config.experiment.max_tasks is not None and not (
+        1 <= config.experiment.max_tasks <= len(config.benchmark.tasks)
+    ):
+        errors.append("experiment max_tasks must select existing benchmark tasks")
     if config.trainer.scheduler not in {"linear", "constant"}:
         errors.append("scheduler must be linear or constant")
     if config.trainer.max_input_length <= 0:

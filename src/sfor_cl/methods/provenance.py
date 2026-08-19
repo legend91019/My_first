@@ -57,10 +57,18 @@ MAIN_PROVENANCE = MappingProxyType(
         "gorp": MethodProvenance(
             "GORP", "Wcxwcxw/GORP", "d4dbcdde8df6faea54c39823379a3003296fec7f"
         ),
-        "sfor": _internal("SFOR (Projected LoRA + BSR)"),
+        "sfor": _internal("SFOR"),
         "mature_sfor": _internal("Mature SFOR"),
         "olora_bsr": _internal("O-LoRA + BSR"),
         "sd_lora_bsr": _internal("SD-LoRA + BSR"),
+    }
+)
+
+MECHANISM_PROVENANCE = MappingProxyType(
+    {
+        "projected_lora_wrp": _internal("Projected LoRA + WRP"),
+        "projected_lora_freeze_b": _internal("Projected LoRA + Freeze-B"),
+        "olora_wrp_diagnostic": _internal("O-LoRA + WRP (diagnostic)"),
     }
 )
 
@@ -82,5 +90,9 @@ BOD_BSR_PROVENANCE = MappingProxyType(
 )
 
 METHOD_PROVENANCE = MappingProxyType(
-    {**dict(MAIN_PROVENANCE), **dict(BOD_BSR_PROVENANCE)}
+    {
+        **dict(MAIN_PROVENANCE),
+        **dict(MECHANISM_PROVENANCE),
+        **dict(BOD_BSR_PROVENANCE),
+    }
 )

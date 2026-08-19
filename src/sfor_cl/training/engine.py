@@ -35,6 +35,7 @@ class EngineCallbacks:
     save_stage: Callable[[EngineContext], None]
     evaluate_stage: Callable[[EngineContext], None]
     probe_step: Callable[[EngineContext], None] | None = None
+    task_started: Callable[[EngineContext], None] | None = None
 
 
 class ContinualEngine:
@@ -85,6 +86,8 @@ class ContinualEngine:
             self.context.planned_task_steps = runtime.planned_steps
             self.context.task_optimizer_step = 0
             runtime.optimizer.zero_grad()
+            if self.callbacks.task_started is not None:
+                self.callbacks.task_started(self.context)
             for epoch in range(self.epochs):
                 self.context.epoch = epoch
                 batches = tuple(self.callbacks.batches(task_name, epoch))

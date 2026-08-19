@@ -5,8 +5,8 @@ from sfor_cl.methods.adaptive_svd_ft import AdaptiveSvdFtStrategy
 from sfor_cl.methods.base_svd import BaseSvdStrategy
 from sfor_cl.methods.bsr import BsrStrategy
 from sfor_cl.methods.cl_lora import ClLoraStrategy
-from sfor_cl.methods.ewc import EwcStrategy
 from sfor_cl.methods.effective_bsr import EffectiveUpdateBsrStrategy
+from sfor_cl.methods.ewc import EwcStrategy
 from sfor_cl.methods.gorp import GorpStrategy
 from sfor_cl.methods.inc_lora import IncLoraStrategy
 from sfor_cl.methods.inflora import InfLoraStrategy
@@ -24,6 +24,7 @@ from sfor_cl.methods.replay import ReplayStrategy
 from sfor_cl.methods.sd_lora import SdLoraStrategy
 from sfor_cl.methods.seq_lora import SeqLoraStrategy
 from sfor_cl.methods.seqft import SeqFtStrategy
+from sfor_cl.methods.sfor import SforStrategy
 
 METHODS: dict[str, Callable[[], object]] = {
     "seqft": SeqFtStrategy,
@@ -41,6 +42,12 @@ METHODS: dict[str, Callable[[], object]] = {
     "n_lora": NLoraStrategy,
     "base_svd": BaseSvdStrategy,
     "projected_lora": BaseSvdStrategy,
+    "projected_lora_wrp": lambda: SforStrategy(
+        wrp=True, freeze_b=False, gradient_projection=True
+    ),
+    "projected_lora_freeze_b": lambda: SforStrategy(
+        wrp=False, freeze_b=True, gradient_projection=True
+    ),
     "adaptive_svd_ft": AdaptiveSvdFtStrategy,
     "olora": OLoraStrategy,
     "sfor": lambda: BsrStrategy(BaseSvdStrategy(), "shared"),
@@ -56,11 +63,43 @@ METHODS: dict[str, Callable[[], object]] = {
     "bod_olora": lambda: EffectiveUpdateBsrStrategy(
         OLoraStrategy(), "task_block"
     ),
+    "olora_wrp_diagnostic": lambda: BsrStrategy(
+        OLoraStrategy(), "task_block"
+    ),
 }
 
 
 def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> Any:
     if config is not None:
+        if name == "projected_lora_wrp":
+            return SforStrategy(
+                wrp=True,
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                freeze_b=False,
+                gradient_projection=True,
+            )
+        if name == "projected_lora_freeze_b":
+            return SforStrategy(
+                wrp=False,
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                freeze_b=True,
+                gradient_projection=True,
+            )
+        if name == "olora_wrp_diagnostic":
+            return BsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+            )
         if name == "bod_projected_lora":
             return EffectiveUpdateBsrStrategy(
                 BaseSvdStrategy(),

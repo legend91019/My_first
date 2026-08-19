@@ -67,9 +67,9 @@ class DocumentationSmokeTest(unittest.TestCase):
         combined = "\n".join((protocol, experiments, lineage, methods))
 
         for token in (
-            "16 methods",
-            "40 validation cells",
-            "288 cells",
+            "15 methods",
+            "36 validation cells",
+            "270 cells",
             "old 180-cell",
             "training wall time",
             "evaluation wall time",
@@ -77,9 +77,10 @@ class DocumentationSmokeTest(unittest.TestCase):
             "peak allocated",
             "auxiliary forwards",
             "causal-LM adaptation",
-            "Projected LoRA + BSR",
             "O-LoRA + BSR",
             "SD-LoRA + BSR",
+            "mechanism_trace_v1",
+            "21-cell",
         ):
             self.assertIn(token, combined)
         self.assertIn("e08b00edd54f2f10cf2f9826eae7d44fdcb6354b", lineage)

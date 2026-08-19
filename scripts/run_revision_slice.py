@@ -49,9 +49,17 @@ def prepare_execution_cells(
     deployment_record_path: Path,
 ) -> tuple:
     normalized = recipe.removeprefix("revision/")
-    if normalized not in {"main", "fixed_total_rank", "baseline_validation"}:
+    deployment_only = {"mechanism_trace_v1", "projected_ablation_v1"}
+    if normalized not in {
+        "main",
+        "fixed_total_rank",
+        "baseline_validation",
+        *deployment_only,
+    }:
         return cells
     identity = load_deployment_identity(deployment_record_path)
+    if normalized in deployment_only:
+        return apply_deployment_identity(cells, identity)
     if normalized == "baseline_validation":
         return apply_deployment_identity(cells, identity)
     if normalized in {"main", "fixed_total_rank"}:

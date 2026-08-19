@@ -140,8 +140,8 @@ class RevisionReportingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resource"):
             aggregate(resources)
 
-    def test_full_main_table_requires_exact_288_cell_grid(self) -> None:
-        with self.assertRaisesRegex(ValueError, "288"):
+    def test_full_main_table_requires_exact_270_cell_grid(self) -> None:
+        with self.assertRaisesRegex(ValueError, "270"):
             aggregate_main_table(self._complete_main_cells())
 
         rows = []
@@ -166,8 +166,8 @@ class RevisionReportingTest(unittest.TestCase):
 
         result = aggregate_main_table(rows)
 
-        self.assertEqual(len(rows), 288)
-        self.assertEqual(len(result), 32)
+        self.assertEqual(len(rows), 270)
+        self.assertEqual(len(result), 30)
 
     def test_main_group_rejects_non_main_and_mixed_deployment_cells(self) -> None:
         smoke = self._complete_main_cells()
@@ -185,8 +185,8 @@ class RevisionReportingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity"):
             aggregate_main_group(mixed)
 
-    def test_main_table_covers_all_sixteen_audited_methods(self) -> None:
-        self.assertEqual(len(MAIN_TABLE_METHODS), 16)
+    def test_main_table_covers_fifteen_released_methods(self) -> None:
+        self.assertEqual(len(MAIN_TABLE_METHODS), 15)
         self.assertEqual(
             MAIN_TABLE_METHODS,
             (
@@ -200,7 +200,6 @@ class RevisionReportingTest(unittest.TestCase):
                 "n_lora",
                 "sd_lora",
                 "inflora",
-                "cl_lora",
                 "gorp",
                 "sfor",
                 "mature_sfor",
@@ -288,7 +287,7 @@ class RevisionReportingTest(unittest.TestCase):
         adapted = {row["method"]: row["adaptation"] for row in rendered}
         self.assertEqual(adapted["sd_lora"], "causal_lm_adaptation")
         self.assertEqual(adapted["inflora"], "causal_lm_adaptation")
-        self.assertEqual(adapted["cl_lora"], "causal_lm_adaptation")
+        self.assertNotIn("cl_lora", adapted)
         gorp = next(row for row in rendered if row["method"] == "gorp")
         self.assertEqual(gorp["train_wall_time_seconds"], 10.0)
         self.assertEqual(gorp["evaluation_wall_time_seconds"], 5.0)

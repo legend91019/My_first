@@ -1,0 +1,90 @@
+{
+  "ablation_cells": 6,
+  "ablation_max_tasks": [
+    null
+  ],
+  "asset_manifest_hashes": [
+    "2479ca9a8868ac70167faa8317dd6742e99c5a51ddcfbf17dcf84e3c025e716b"
+  ],
+  "behavior_signatures": {
+    "bod_olora": {
+      "applies_wrp": true,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": false
+    },
+    "olora": {
+      "applies_wrp": false,
+      "bsr_effective_weight": 1.0,
+      "projects_a": false,
+      "protects_b": true
+    },
+    "olora_wrp_diagnostic": {
+      "applies_wrp": true,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": true
+    },
+    "projected_lora": {
+      "applies_wrp": false,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": false
+    },
+    "projected_lora_freeze_b": {
+      "applies_wrp": false,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": true
+    },
+    "projected_lora_wrp": {
+      "applies_wrp": true,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": false
+    },
+    "sfor": {
+      "applies_wrp": true,
+      "bsr_effective_weight": 1.0,
+      "projects_a": true,
+      "protects_b": true
+    }
+  },
+  "cell_count": 21,
+  "cell_ids": [
+    "mechanism_trace_v1-fb4bc44a576d",
+    "mechanism_trace_v1-a06e3c7389dc",
+    "mechanism_trace_v1-748ca79ee436",
+    "mechanism_trace_v1-794235c5aca7",
+    "mechanism_trace_v1-248801ab08ce",
+    "mechanism_trace_v1-6880c89e580a",
+    "mechanism_trace_v1-29476ec7b086",
+    "mechanism_trace_v1-e020f93c7ffa",
+    "mechanism_trace_v1-d1b43734b88e",
+    "mechanism_trace_v1-8302b8684694",
+    "mechanism_trace_v1-264d8529fefe",
+    "mechanism_trace_v1-4422130045ae",
+    "mechanism_trace_v1-72483b77299c",
+    "mechanism_trace_v1-7b53f2f12b1b",
+    "mechanism_trace_v1-84a2ba5861fc",
+    "projected_ablation_v1-06631446d6ab",
+    "projected_ablation_v1-6108f3330d4f",
+    "projected_ablation_v1-e8e19a9a3642",
+    "projected_ablation_v1-ba4963e1032d",
+    "projected_ablation_v1-313c1059b1bd",
+    "projected_ablation_v1-2f676ad9836a"
+  ],
+  "mechanism_cells": 15,
+  "mechanism_max_tasks": [
+    2
+  ],
+  "paper_excluded_methods_present": [],
+  "protocol_hashes": [
+    "official_cl_benchmark_v3"
+  ],
+  "schema_version": 1,
+  "shared_protocol_hashes": [
+    "7770cb275179cc8c26430a93f441922a3f94239a70e403afcf48100300581cfe"
+  ],
+  "unique_cell_ids": 21
+}

@@ -42,6 +42,7 @@ from sfor_cl.methods.registry import create_method
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.models.factory import load_model_and_tokenizer
 from sfor_cl.probes.anchors import LayerInputCollector
+from sfor_cl.probes.dataset import ProbeAssetManifest, select_stratified_probe
 from sfor_cl.probes.recorder import ProbeRecorder
 from sfor_cl.runtime.data_integrity import verify_dataset_content
 from sfor_cl.runtime.manifest import RunStore, stable_run_id
@@ -61,6 +62,7 @@ from sfor_cl.training.checkpoint import (
     save_torch_checkpoint,
 )
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
+from sfor_cl.training.mechanism_trace import MechanismTraceController
 from sfor_cl.training.replay_dataset import FixedBudgetReplayDataset
 from sfor_cl.training.scheduler import (
     ConstantScheduler,
@@ -70,9 +72,12 @@ from sfor_cl.training.scheduler import (
 
 
 def restore_feature_collector(
-    method_name: str, runtime_state: dict[str, Any]
+    method_name: str,
+    runtime_state: dict[str, Any],
+    *,
+    force: bool = False,
 ) -> HistoricalFeatureCollector | None:
-    if not requires_feature_collector(method_name):
+    if not force and not requires_feature_collector(method_name):
         return None
     collector = HistoricalFeatureCollector(256)
     saved = runtime_state.pop("feature_collector", None)
@@ -101,10 +106,13 @@ def requires_feature_collector(name: str) -> bool:
         "mature_sfor",
         "base_svd",
         "projected_lora",
+        "projected_lora_wrp",
+        "projected_lora_freeze_b",
         "olora_bsr",
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
+        "olora_wrp_diagnostic",
     }
 
 
@@ -557,6 +565,70 @@ def _label_token_paths(
     return tuple(paths)
 
 
+def _mechanism_trace_enabled(config: RootConfig) -> bool:
+    return config.experiment.variant in {
+        "mechanism_trace_v1",
+        "projected_ablation_v1",
+    }
+
+
+def _build_mechanism_probe(
+    config: RootConfig,
+    tokenizer: Any,
+    task: TaskConfig,
+    rows: Any,
+) -> tuple[
+    list[dict[str, Any]],
+    tuple[Any, ...],
+    tuple[tuple[int, ...], ...],
+    ProbeAssetManifest,
+]:
+    from torch.utils.data import DataLoader
+
+    source_rows = [dict(row) for row in rows]
+    indices = select_stratified_probe(
+        source_rows,
+        task.labels,
+        size=config.probe.logit_anchor_samples,
+        seed=config.probe.analysis_seed,
+    )
+    selected = [source_rows[index] for index in indices]
+    examples = [
+        format_task(
+            task.name,
+            row,
+            prompt_template=config.benchmark.prompt_template,
+        )
+        for row in selected
+    ]
+    manifest = ProbeAssetManifest.build(
+        task=task.name,
+        split="test",
+        rows=selected,
+        source_indices=indices,
+        labels=task.labels,
+        serialized_prompts=[example.prompt for example in examples],
+        seed=config.probe.analysis_seed,
+        asset_hash=config.experiment.asset_manifest_hash,
+    )
+    dataset = _TokenizedRows(
+        selected,
+        task.name,
+        tokenizer,
+        max_length=config.trainer.max_input_length,
+        prompt_template=config.benchmark.prompt_template,
+    )
+    batches = tuple(
+        DataLoader(
+            dataset,
+            batch_size=config.probe.batch_size,
+            shuffle=False,
+            collate_fn=_collate(tokenizer),
+        )
+    )
+    return selected, batches, _label_token_paths(tokenizer, task.labels), manifest
+
+
 def _prefix_constraint(
     paths: tuple[tuple[int, ...], ...], prompt_width: int
 ) -> Any:
@@ -753,7 +825,10 @@ def run_experiment(config: RootConfig) -> int:
         Path(config.experiment.output_root), stable_run_id(run_config), run_config
     )
     store.initialize()
-    tasks = tuple(task.name for task in config.benchmark.tasks)
+    benchmark_tasks = tuple(task.name for task in config.benchmark.tasks)
+    task_limit = config.experiment.max_tasks or len(benchmark_tasks)
+    tasks = benchmark_tasks[:task_limit]
+    partial_sequence = task_limit < len(benchmark_tasks)
     store.update_manifest(
         {
             "benchmark": config.benchmark.name,
@@ -761,6 +836,9 @@ def run_experiment(config: RootConfig) -> int:
                 "protocol_hash": config.experiment.protocol_hash,
                 "asset_manifest_hash": config.experiment.asset_manifest_hash,
                 "tasks": list(tasks),
+                "benchmark_tasks": list(benchmark_tasks),
+                "partial_sequence": partial_sequence,
+                "max_tasks": task_limit,
                 "train_caps": {
                     task.name: task.train_samples for task in config.benchmark.tasks
                 },
@@ -813,6 +891,7 @@ def run_experiment(config: RootConfig) -> int:
     evaluation_costs: list[dict[str, Any]] = []
     score_matrix = np.full((len(tasks), len(tasks)), np.nan, dtype=np.float64)
     task_specs = {task.name: task for task in config.benchmark.tasks}
+    trace_enabled = _mechanism_trace_enabled(config)
     probes = ProbeRecorder()
     stage_probes = ProbeRecorder()
     previous_probe_factors: dict[str, tuple[Any, Any, float]] = {}
@@ -820,6 +899,54 @@ def run_experiment(config: RootConfig) -> int:
     anchor_references: dict[str, tuple[Any, Any]] = {}
     anchor_layer_inputs: dict[str, dict[str, list[Any]]] = {}
     mechanism_projectors: dict[str, Any] = {}
+    trace_controller: MechanismTraceController | None = None
+    trace_probe_rows: list[dict[str, Any]] = []
+    if trace_enabled:
+        if tasks[:2] != ("dbpedia", "amazon"):
+            raise RuntimeError(
+                "mechanism trace requires Order-1 DBpedia then Amazon"
+            )
+        if config.probe.anchor_samples != config.probe.logit_anchor_samples:
+            raise RuntimeError(
+                "mechanism trace requires one shared factor/logit probe size"
+            )
+        (
+            trace_probe_rows,
+            trace_probe_batches,
+            trace_option_paths,
+            trace_manifest,
+        ) = _build_mechanism_probe(
+            config, tokenizer, task_specs[tasks[0]], test_rows[tasks[0]]
+        )
+
+        def free_generation_probe() -> float:
+            score, _, _ = _evaluate_task(
+                model,
+                tokenizer,
+                task_specs[tasks[0]],
+                trace_probe_rows,
+                config.evaluation.max_new_tokens,
+                config.evaluation.batch_size,
+                "free_greedy",
+                config.benchmark.prompt_template,
+            )
+            return score
+
+        trace_controller = MechanismTraceController(
+            model=model,
+            method=config.method.name,
+            seed=config.seed,
+            trace_task_index=config.probe.trace_task_index,
+            interval=config.probe.every_optimizer_steps,
+            probe_batches=trace_probe_batches,
+            option_token_paths=trace_option_paths,
+            device=_model_input_device(model),
+            probe_manifest=trace_manifest,
+            free_generation_evaluator=free_generation_probe,
+            wrp_violations_getter=lambda: dict(
+                getattr(strategy, "last_wrp_violations", {})
+            ),
+        )
     resume = load_latest_stage(model, strategy, store)
     restored_runtime_state = dict(resume.runtime_state)
     restored_evaluation_costs = restored_runtime_state.pop("evaluation_costs", [])
@@ -837,6 +964,16 @@ def run_experiment(config: RootConfig) -> int:
         protocol_audit.tasks = [
             TaskAudit(**task) for task in resume.protocol_audit.get("tasks", [])
         ]
+    if trace_controller is not None and resume.next_task_index > 0:
+        anchor_path = (
+            store.root
+            / "stages"
+            / "stage_01"
+            / "mechanism_anchor.safetensors"
+        )
+        if not anchor_path.is_file():
+            raise RuntimeError("resumed mechanism run has no Task-1 compact anchor")
+        trace_controller.load_anchor(anchor_path)
 
     def loss(task: str, batch: dict[str, Any]) -> Any:
         del task
@@ -935,6 +1072,15 @@ def run_experiment(config: RootConfig) -> int:
         )
 
     def build_task_runtime(context: Any, planned: int) -> TaskRuntime:
+        if (
+            trace_enabled
+            and context.task_index == 0
+            and config.method.name in {"olora", "olora_wrp_diagnostic"}
+        ):
+            collector = context.method_data.get("feature_collector")
+            if collector is None:
+                raise RuntimeError("mechanism O-LoRA requires a feature collector")
+            collector.attach(list(iter_peft_lora_handles(model)))
         parameters = tuple(
             parameter for parameter in model.parameters() if parameter.requires_grad
         )
@@ -1111,6 +1257,10 @@ def run_experiment(config: RootConfig) -> int:
         def write_artifacts(stage: Path) -> None:
             model.save_pretrained(stage / "adapter")
             save_torch_checkpoint(stage / "training_state.pt", checkpoint)
+            if trace_controller is not None and context.task_index == 0:
+                trace_controller.save_anchor(
+                    stage / "mechanism_anchor.safetensors"
+                )
 
         store.write_stage(
             context.task_index,
@@ -1155,7 +1305,7 @@ def run_experiment(config: RootConfig) -> int:
                 / f"stage_{context.task_index + 1:02d}_{name}.jsonl",
                 records,
             )
-            if config.probe.enabled and (
+            if config.probe.enabled and not trace_enabled and (
                 config.probe.logits_kl
                 or config.probe.representation_drift
                 or config.probe.output_perturbation
@@ -1213,6 +1363,27 @@ def run_experiment(config: RootConfig) -> int:
                         score - score_matrix[task_index, task_index]
                     ),
                 )
+        if trace_controller is not None and context.task_index == 0:
+            collector = context.method_data.get("feature_collector")
+            if collector is None:
+                raise RuntimeError("mechanism trace has no Task-1 feature collector")
+            collector.remove_hooks()
+            historical = context.method_data.get("historical_subspaces")
+            if (
+                isinstance(historical, dict)
+                and context.method_data.get("historical_subspaces_task_index") == 0
+            ):
+                subspaces = historical
+            else:
+                subspaces = collector.subspaces(
+                    config.method.tau,
+                    config.method.k_min,
+                    config.method.max_k,
+                    config.method.max_k,
+                )
+            trace_controller.capture_task1_anchor(
+                old_bases={name: value.core for name, value in subspaces.items()}
+            )
         if anchor_layer_inputs:
             for handle in iter_peft_lora_handles(model):
                 chunks = [
@@ -1249,6 +1420,9 @@ def run_experiment(config: RootConfig) -> int:
         store.update_manifest({"resource_costs": {"evaluation": evaluation_costs}})
 
     def probe_step(context: Any) -> None:
+        if trace_controller is not None:
+            trace_controller.on_optimizer_step(context)
+            return
         step_number = context.sequence_optimizer_step
         if not config.probe.enabled or not should_record_probe(
             step_number, config.probe.every_optimizer_steps
@@ -1385,6 +1559,11 @@ def run_experiment(config: RootConfig) -> int:
         save_stage=save_stage,
         evaluate_stage=evaluate_stage,
         probe_step=probe_step,
+        task_started=(
+            trace_controller.on_task_started
+            if trace_controller is not None
+            else None
+        ),
     )
     engine = ContinualEngine(
         tasks=tasks,
@@ -1395,8 +1574,10 @@ def run_experiment(config: RootConfig) -> int:
         model=model,
     )
     feature_collector = restore_feature_collector(
-        config.method.name, restored_runtime_state
+        config.method.name, restored_runtime_state, force=trace_enabled
     )
+    if trace_enabled and feature_collector is None:
+        feature_collector = HistoricalFeatureCollector(256)
     if feature_collector is not None:
         engine.context.method_data["feature_collector"] = feature_collector
     if config.method.name == "ewc":
@@ -1439,6 +1620,16 @@ def run_experiment(config: RootConfig) -> int:
     engine.context.method_data.update(restored_runtime_state)
     engine.context.sequence_optimizer_step = resume.sequence_optimizer_step
     engine.run(start_task_index=resume.next_task_index)
+    if trace_controller is not None:
+        trace_root = store.root / "probes"
+        if trace_controller.steps.rows:
+            trace_controller.write(trace_root)
+        elif not (
+            (trace_root / "task2_steps.parquet").is_file()
+            and (trace_root / "layers.parquet").is_file()
+            and (trace_root / "probe_manifest.json").is_file()
+        ):
+            raise RuntimeError("mechanism run completed without trace artifacts")
     probes.write(store.root / "probes" / "steps.parquet")
     stage_probes.write(store.root / "probes" / "stages.parquet")
     write_score_matrix(

@@ -149,7 +149,9 @@ class SforStrategy(NoOpStrategy):
         for handle in self._handles(context):
             if task_index == 0:
                 self._frozen_b[handle.name] = handle.b.detach().cpu().clone()
-            elif not handle.b.detach().cpu().equal(self._frozen_b[handle.name]):
+            elif self.freeze_b and not handle.b.detach().cpu().equal(
+                self._frozen_b[handle.name]
+            ):
                 raise RuntimeError(f"SFOR B changed after Task 1 in {handle.name}")
 
     def state_dict(self) -> dict[str, Any]:
