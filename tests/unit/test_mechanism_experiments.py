@@ -7,6 +7,8 @@ from sfor_cl.runtime.revision_experiments import (
     expand_olora_ablation_v1,
     expand_projected_ablation_v1,
 )
+from scripts.run_revision_slice import prepare_execution_cells
+from sfor_cl.runtime.validation_selection import load_deployment_identity
 
 
 def test_mechanism_trace_v1_is_exactly_five_methods_three_seeds() -> None:
@@ -68,3 +70,18 @@ def test_olora_ablation_adds_only_wrp_only_cells() -> None:
 
     config = compose_paper_config(cells[0].command().split()[4:])
     assert config.method.orthogonality_weight == 0.0
+
+
+def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
+    cells = expand_olora_ablation_v1()
+    deployment = tmp_path / "DEPLOYMENT.json"
+    deployment.write_text(
+        '{"commit_sha":"c","tree_sha":"t","archive_sha256":"a"}',
+        encoding="utf-8",
+    )
+
+    prepared = prepare_execution_cells(
+        "olora_ablation_v1", cells, tmp_path / "missing-lock.json", deployment
+    )
+
+    assert all('experiment.deployment_commit="c"' in cell.command() for cell in prepared)

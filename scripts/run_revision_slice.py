@@ -49,7 +49,11 @@ def prepare_execution_cells(
     deployment_record_path: Path,
 ) -> tuple:
     normalized = recipe.removeprefix("revision/")
-    deployment_only = {"mechanism_trace_v1", "projected_ablation_v1"}
+    deployment_only = {
+        "mechanism_trace_v1",
+        "projected_ablation_v1",
+        "olora_ablation_v1",
+    }
     if normalized not in {
         "main",
         "fixed_total_rank",
