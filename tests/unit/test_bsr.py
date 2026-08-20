@@ -51,6 +51,16 @@ def test_task_block_bsr_keeps_new_b_trainable(name: str) -> None:
         assert handle.b[:, span.start : span.stop].requires_grad
 
 
+def test_olora_wrp_only_disables_orthogonality_penalty_but_keeps_wrp() -> None:
+    strategy = create_method(
+        "olora_wrp_only", MethodConfig(name="olora_wrp_only", rank=1)
+    )
+
+    assert strategy.host.weight == pytest.approx(0.0)
+    assert strategy.applies_wrp
+    assert strategy.host.projects_a is False
+
+
 def test_shared_bsr_freezes_b_after_task_one_and_reuses_host_projection() -> None:
     model = _TwoProjectionModel()
     strategy = create_method("sfor", MethodConfig(name="sfor", rank=1))

@@ -1,8 +1,10 @@
+from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.revision_experiments import (
     MECHANISM_TRACE_METHODS,
     PROJECTED_ABLATION_NEW_METHODS,
     PROJECTED_ABLATION_REUSE_METHODS,
     expand_mechanism_trace_v1,
+    expand_olora_ablation_v1,
     expand_projected_ablation_v1,
 )
 
@@ -51,3 +53,18 @@ def test_new_paper_cohorts_never_schedule_projected_bsr() -> None:
 
     assert "bod_projected_lora" not in methods
     assert "projected_lora_bsr" not in methods
+
+
+def test_olora_ablation_adds_only_wrp_only_cells() -> None:
+    cells = expand_olora_ablation_v1()
+
+    assert len(cells) == 3
+    assert {cell.method for cell in cells} == {"olora_wrp_only"}
+    assert {cell.seed for cell in cells} == {42, 2026, 38}
+    assert {cell.model for cell in cells} == {"qwen3_8b_base"}
+    assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
+    assert {cell.order for cell in cells} == {"order_1"}
+    assert {cell.variant for cell in cells} == {"olora_ablation_v1"}
+
+    config = compose_paper_config(cells[0].command().split()[4:])
+    assert config.method.orthogonality_weight == 0.0

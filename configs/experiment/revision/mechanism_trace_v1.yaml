@@ -1,7 +1,7 @@
 name: mechanism_trace_v1
 models: [qwen3_8b_base]
 benchmarks: [official_cl_benchmark_v3]
-methods: [projected_lora, sfor, olora, olora_wrp_diagnostic, bod_olora]
+methods: [projected_lora, sfor, olora, olora_wrp_only, olora_bsr]
 orders: [order_1]
 seeds: [42, 2026, 38]
 max_tasks: 2

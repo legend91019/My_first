@@ -11,8 +11,8 @@ MECHANISM_METHODS = (
     "projected_lora",
     "sfor",
     "olora",
-    "olora_wrp_diagnostic",
-    "bod_olora",
+    "olora_wrp_only",
+    "olora_bsr",
 )
 PROJECTED_ABLATION_METHODS = (
     "projected_lora",
@@ -161,8 +161,8 @@ def compute_trace_correlations(
 
 def _method_color(method: str) -> str:
     fallbacks = {
-        "olora_wrp_diagnostic": "#B45309",
-        "bod_olora": "#7C3AED",
+        "olora_wrp_only": "#B45309",
+        "olora_bsr": "#7C3AED",
         "projected_lora_wrp": "#0F766E",
         "projected_lora_freeze_b": "#BE123C",
     }

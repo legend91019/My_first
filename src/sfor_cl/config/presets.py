@@ -395,6 +395,10 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         config = replace(
             config, method=replace(config.method, k_min=budget, max_k=budget)
         )
+    if config.method.name == "olora_wrp_only":
+        config = replace(
+            config, method=replace(config.method, orthogonality_weight=0.0)
+        )
     if (
         config.method.max_rank is not None
         and config.method.rank > config.method.max_rank
