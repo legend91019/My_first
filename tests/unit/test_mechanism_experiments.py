@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.revision_experiments import (
     MECHANISM_TRACE_METHODS,
@@ -75,11 +78,28 @@ def test_olora_ablation_adds_only_wrp_only_cells() -> None:
 def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
     cells = expand_olora_ablation_v1()
     deployment = tmp_path / "DEPLOYMENT.json"
+    payload_file = tmp_path / "payload.txt"
+    payload_file.write_text("payload", encoding="utf-8")
+    tracked = [{
+        "path": "payload.txt",
+        "git_blob": "c",
+        "sha256": hashlib.sha256(b"payload").hexdigest(),
+        "size": 7,
+    }]
+    manifest_hash = hashlib.sha256(
+        json.dumps(tracked, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     deployment.write_text(
-        '{"schema_version":1,"commit_sha":"c","tree_sha":"t",'
-        '"archive_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
-        '"tracked_file_manifest_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",'
-        '"tracked_files":[]}',
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit_sha": "c" * 40,
+                "tree_sha": "d" * 40,
+                "archive_sha256": "a" * 64,
+                "tracked_file_manifest_sha256": manifest_hash,
+                "tracked_files": tracked,
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -87,4 +107,7 @@ def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
         "olora_ablation_v1", cells, tmp_path / "missing-lock.json", deployment
     )
 
-    assert all('experiment.deployment_commit="c"' in cell.command() for cell in prepared)
+    assert all(
+        f'experiment.deployment_commit="{"c" * 40}"' in cell.command()
+        for cell in prepared
+    )
