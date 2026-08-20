@@ -76,7 +76,10 @@ def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
     cells = expand_olora_ablation_v1()
     deployment = tmp_path / "DEPLOYMENT.json"
     deployment.write_text(
-        '{"commit_sha":"c","tree_sha":"t","archive_sha256":"a"}',
+        '{"schema_version":1,"commit_sha":"c","tree_sha":"t",'
+        '"archive_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
+        '"tracked_file_manifest_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",'
+        '"tracked_files":[]}',
         encoding="utf-8",
     )
 
