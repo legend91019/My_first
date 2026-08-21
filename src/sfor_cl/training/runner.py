@@ -214,7 +214,10 @@ def estimate_diagonal_fisher(
                     name: value[index : index + 1].to(device)
                     for name, value in batch.items()
                 }
-                output = model(**single, labels=None)
+                output = model(
+                    **{name: value for name, value in single.items() if name != "labels"},
+                    labels=None,
+                )
                 causal_lm_loss(
                     output.logits,
                     single["labels"],
@@ -1018,7 +1021,9 @@ def run_experiment(config: RootConfig) -> int:
         device = _model_input_device(model)
         moved = {name: value.to(device) for name, value in batch.items()}
         collector = engine.context.method_data.get("feature_collector")
-        forward_inputs = dict(moved)
+        forward_inputs = {
+            name: value for name, value in moved.items() if name != "labels"
+        }
         wants_hidden_teacher = (
             config.method.name == "cl_lora" and engine.context.task_index > 0
         )
