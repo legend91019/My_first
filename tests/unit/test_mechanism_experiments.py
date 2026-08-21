@@ -1,5 +1,6 @@
 import hashlib
 import json
+from types import SimpleNamespace
 
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.revision_experiments import (
@@ -12,6 +13,26 @@ from sfor_cl.runtime.revision_experiments import (
 )
 from scripts.run_revision_slice import prepare_execution_cells
 from sfor_cl.runtime.validation_selection import load_deployment_identity
+from sfor_cl.training.runner import detach_mechanism_feature_hooks
+
+
+def test_mechanism_feature_hooks_are_detached_before_task1_evaluation() -> None:
+    class Collector:
+        def __init__(self) -> None:
+            self.removed = False
+
+        def remove_hooks(self) -> None:
+            self.removed = True
+
+    collector = Collector()
+    context = SimpleNamespace(
+        task_index=0,
+        method_data={"feature_collector": collector},
+    )
+
+    detach_mechanism_feature_hooks(context, object())
+
+    assert collector.removed is True
 
 
 def test_mechanism_trace_v1_is_exactly_five_methods_three_seeds() -> None:

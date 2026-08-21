@@ -116,6 +116,16 @@ def requires_feature_collector(name: str) -> bool:
     }
 
 
+def detach_mechanism_feature_hooks(context: Any, trace_controller: Any) -> None:
+    """Detach Task-1 feature hooks before stage evaluation forwards run."""
+    if trace_controller is None or context.task_index != 0:
+        return
+    collector = context.method_data.get("feature_collector")
+    if collector is None:
+        raise RuntimeError("mechanism trace has no Task-1 feature collector")
+    collector.remove_hooks()
+
+
 def should_record_probe(completed_optimizer_steps: int, interval: int) -> bool:
     if interval <= 0:
         raise ValueError("probe interval must be positive")
@@ -1271,6 +1281,7 @@ def run_experiment(config: RootConfig) -> int:
 
     def evaluate_stage(context: Any) -> None:
         evaluation_started = time.perf_counter()
+        detach_mechanism_feature_hooks(context, trace_controller)
         for task_index in range(context.task_index + 1):
             name = tasks[task_index]
             score, records, failures = _evaluate_task(
@@ -1367,7 +1378,6 @@ def run_experiment(config: RootConfig) -> int:
             collector = context.method_data.get("feature_collector")
             if collector is None:
                 raise RuntimeError("mechanism trace has no Task-1 feature collector")
-            collector.remove_hooks()
             historical = context.method_data.get("historical_subspaces")
             if (
                 isinstance(historical, dict)
