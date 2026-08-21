@@ -56,6 +56,9 @@ METHODS: dict[str, Callable[[], object]] = {
     "cl_lora": ClLoraStrategy,
     "gorp": GorpStrategy,
     "olora_bsr": lambda: BsrStrategy(OLoraStrategy(), "task_block"),
+    "olora_bsr_no_wrp": lambda: BsrStrategy(
+        OLoraStrategy(), "task_block", apply_wrp=False
+    ),
     "olora_wrp_only": lambda: BsrStrategy(
         OLoraStrategy(weight=0.0), "task_block"
     ),
@@ -144,6 +147,18 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 tau=config.tau,
                 k_min=config.k_min,
                 max_k=config.max_k,
+            )
+        if name == "olora_bsr_no_wrp":
+            return BsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                apply_wrp=False,
             )
         if name == "olora_wrp_only":
             return BsrStrategy(

@@ -61,6 +61,21 @@ def test_olora_wrp_only_disables_orthogonality_penalty_but_keeps_wrp() -> None:
     assert strategy.host.projects_a is False
 
 
+def test_olora_bsr_no_wrp_keeps_orthogonality_but_disables_wrp() -> None:
+    strategy = create_method(
+        "olora_bsr_no_wrp", MethodConfig(name="olora_bsr_no_wrp", rank=1)
+    )
+
+    assert strategy.host.weight == pytest.approx(0.5)
+    assert not strategy.applies_wrp
+    assert strategy.host.projects_a is False
+    restored = create_method(
+        "olora_bsr_no_wrp", MethodConfig(name="olora_bsr_no_wrp", rank=1)
+    )
+    restored.load_state_dict(strategy.state_dict())
+    assert not restored.applies_wrp
+
+
 def test_shared_bsr_freezes_b_after_task_one_and_reuses_host_projection() -> None:
     model = _TwoProjectionModel()
     strategy = create_method("sfor", MethodConfig(name="sfor", rank=1))

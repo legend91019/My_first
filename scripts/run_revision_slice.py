@@ -53,6 +53,7 @@ def prepare_execution_cells(
         "mechanism_trace_v1",
         "projected_ablation_v1",
         "olora_ablation_v1",
+        "olora_ablation_v2",
     }
     if normalized not in {
         "main",

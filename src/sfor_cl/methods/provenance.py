@@ -70,6 +70,7 @@ MECHANISM_PROVENANCE = MappingProxyType(
         "projected_lora_freeze_b": _internal("Projected LoRA + Freeze-B"),
         "olora_wrp_diagnostic": _internal("O-LoRA + WRP (diagnostic)"),
         "olora_wrp_only": _internal("O-LoRA + WRP only"),
+        "olora_bsr_no_wrp": _internal("O-LoRA + BSR without WRP"),
     }
 )
 

@@ -1,0 +1,8 @@
+name: olora_ablation_v2
+models: [qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+methods: [olora_wrp_only, olora_bsr_no_wrp]
+orders: [order_1]
+seeds: [42, 2026, 38]
+variant: olora_ablation_v2
+output_root: /diskd/znsoft/sfor_runs/olora_ablation_v3_20260821

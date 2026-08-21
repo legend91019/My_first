@@ -9,6 +9,7 @@ from sfor_cl.runtime.revision_experiments import (
     PROJECTED_ABLATION_REUSE_METHODS,
     expand_mechanism_trace_v1,
     expand_olora_ablation_v1,
+    expand_olora_ablation_v2,
     expand_projected_ablation_v1,
 )
 from scripts.run_revision_slice import prepare_execution_cells
@@ -132,3 +133,12 @@ def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
         f'experiment.deployment_commit="{"c" * 40}"' in cell.command()
         for cell in prepared
     )
+
+
+def test_olora_ablation_v2_has_two_six_cell_methods_and_new_root() -> None:
+    cells = expand_olora_ablation_v2()
+    assert len(cells) == 6
+    assert {cell.method for cell in cells} == {"olora_wrp_only", "olora_bsr_no_wrp"}
+    assert {cell.seed for cell in cells} == {38, 42, 2026}
+    assert {cell.variant for cell in cells} == {"olora_ablation_v2"}
+    assert all("/diskd/znsoft/sfor_runs/olora_ablation_v3_20260821" in cell.command() for cell in cells)

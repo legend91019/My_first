@@ -49,6 +49,7 @@ class BsrStrategy:
         tau: float = 0.93,
         k_min: int = 4,
         max_k: int = 20,
+        apply_wrp: bool = True,
     ) -> None:
         if mode not in {"shared", "task_block"}:
             raise ValueError("BSR mode must be shared or task_block")
@@ -57,6 +58,7 @@ class BsrStrategy:
         self.tau = tau
         self.k_min = k_min
         self.max_k = max_k
+        self.applies_wrp = bool(apply_wrp)
         self._frozen_b: dict[str, Any] = {}
         self._a_before: dict[str, Any] = {}
         self.last_wrp_violations: dict[str, tuple[float, float]] = {}
@@ -105,17 +107,18 @@ class BsrStrategy:
                 if self.mode == "shared":
                     handle.b.requires_grad_(False)
                     continue
-                current = self._current_a(handle)
-                zero = torch.zeros_like(current)
-                repaired, _, post = wrp_tensor(
-                    zero, current, self._projector(context, handle)
-                )
-                current.copy_(repaired)
-                tolerance = 1e-5 * max(1.0, float(current.float().norm().item()))
-                if float(post.item()) > tolerance:
-                    raise RuntimeError(
-                        f"BSR initialization retraction failed for {handle.name}"
+                if self.applies_wrp:
+                    current = self._current_a(handle)
+                    zero = torch.zeros_like(current)
+                    repaired, _, post = wrp_tensor(
+                        zero, current, self._projector(context, handle)
                     )
+                    current.copy_(repaired)
+                    tolerance = 1e-5 * max(1.0, float(current.float().norm().item()))
+                    if float(post.item()) > tolerance:
+                        raise RuntimeError(
+                            f"BSR initialization retraction failed for {handle.name}"
+                        )
 
     def build_optimizer(self, parameters: Iterable[Any], config: Any) -> Any:
         return self.host.build_optimizer(parameters, config)
@@ -140,7 +143,7 @@ class BsrStrategy:
 
     def before_optimizer_step(self, context: Any) -> None:
         self.host.before_optimizer_step(context)
-        if context.task_index == 0:
+        if context.task_index == 0 or not self.applies_wrp:
             return
         self._a_before = {
             handle.name: self._current_a(handle).detach().float().clone()
@@ -149,7 +152,7 @@ class BsrStrategy:
 
     def after_optimizer_step(self, context: Any) -> None:
         self.host.after_optimizer_step(context)
-        if context.task_index == 0:
+        if context.task_index == 0 or not self.applies_wrp:
             return
         with torch.no_grad():
             for handle in self._handles(context):
@@ -199,6 +202,7 @@ class BsrStrategy:
             "tau": self.tau,
             "k_min": self.k_min,
             "max_k": self.max_k,
+            "apply_wrp": self.applies_wrp,
             "frozen_b": self._frozen_b,
             "a_before": self._a_before,
             "last_wrp_violations": self.last_wrp_violations,
@@ -211,6 +215,9 @@ class BsrStrategy:
         self.tau = float(state["tau"])
         self.k_min = int(state["k_min"])
         self.max_k = int(state["max_k"])
+        saved_apply_wrp = bool(state.get("apply_wrp", True))
+        if saved_apply_wrp != self.applies_wrp:
+            raise ValueError("BSR checkpoint WRP mode differs from configured mode")
         self._frozen_b = dict(state.get("frozen_b", {}))
         self._a_before = dict(state.get("a_before", {}))
         self.last_wrp_violations = dict(state.get("last_wrp_violations", {}))

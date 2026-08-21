@@ -52,6 +52,7 @@ PROJECTED_ABLATION_NEW_METHODS = (
 PROJECTED_ABLATION_REUSE_METHODS = ("projected_lora", "sfor")
 
 OLORA_ABLATION_METHODS = ("olora_wrp_only",)
+OLORA_ABLATION_V2_METHODS = ("olora_wrp_only", "olora_bsr_no_wrp")
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -213,6 +214,21 @@ def expand_olora_ablation_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_olora_ablation_v2() -> tuple[ExperimentCell, ...]:
+    return _grid(
+        "olora_ablation_v2",
+        "standard_cl_olora_ablation_v2",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_ABLATION_V2_METHODS,
+        orders=("order_1",),
+        variants=("olora_ablation_v2",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_ablation_v3_20260821",
+        ),
+    )
+
+
 def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
     return {
         "pilot": _grid(
@@ -245,6 +261,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "mechanism_trace_v1": expand_mechanism_trace_v1(),
         "projected_ablation_v1": expand_projected_ablation_v1(),
         "olora_ablation_v1": expand_olora_ablation_v1(),
+        "olora_ablation_v2": expand_olora_ablation_v2(),
         "fixed_total_rank": (
             _grid(
                 "fixed_total_rank",

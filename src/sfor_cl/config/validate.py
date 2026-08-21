@@ -45,6 +45,7 @@ REGISTERED_METHODS = frozenset(
         "cl_lora",
         "gorp",
         "olora_bsr",
+        "olora_bsr_no_wrp",
         "olora_wrp_only",
         "sd_lora_bsr",
         "bod_projected_lora",
