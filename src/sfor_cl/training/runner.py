@@ -71,6 +71,30 @@ from sfor_cl.training.scheduler import (
 )
 
 
+def causal_lm_loss(logits: Any, labels: Any, *, vocab_size: int) -> Any:
+    """Compute the shifted CE loss outside the model for device-mapped models.
+
+    Qwen3's built-in loss path can launch the loss kernel on the wrong device
+    when ``device_map=auto`` shards a model across GPUs. Keeping the causal
+    shift explicit preserves the Transformers loss definition while ensuring
+    labels and logits are colocated before ``cross_entropy``.
+    """
+    import torch.nn.functional as functional
+
+    if logits.ndim != 3 or labels.ndim != 2:
+        raise ValueError("causal LM logits/labels must be rank 3/rank 2")
+    if logits.shape[:2] != labels.shape:
+        raise ValueError("causal LM logits and labels must have matching sequence shape")
+    shifted_labels = functional.pad(labels, (0, 1), value=-100)[..., 1:].contiguous()
+    shifted_logits = logits.float().contiguous().view(-1, vocab_size)
+    shifted_labels = shifted_labels.view(-1).to(device=shifted_logits.device)
+    return functional.cross_entropy(
+        shifted_logits,
+        shifted_labels,
+        ignore_index=-100,
+    )
+
+
 def restore_feature_collector(
     method_name: str,
     runtime_state: dict[str, Any],
@@ -190,8 +214,12 @@ def estimate_diagonal_fisher(
                     name: value[index : index + 1].to(device)
                     for name, value in batch.items()
                 }
-                output = model(**single)
-                output.loss.backward()
+                output = model(**single, labels=None)
+                causal_lm_loss(
+                    output.logits,
+                    single["labels"],
+                    vocab_size=model.config.vocab_size,
+                ).backward()
                 for name, parameter in tracked.items():
                     if parameter.grad is not None:
                         fisher[name] += parameter.grad.detach().cpu().float().square()
@@ -1000,14 +1028,19 @@ def run_experiment(config: RootConfig) -> int:
             collector.set_attention_mask(moved["attention_mask"])
         try:
             try:
-                output = model(**forward_inputs)
+                output = model(**forward_inputs, labels=None)
             except TypeError:
                 if not wants_hidden_teacher:
                     raise
-                output = model(**moved)
+                output = model(**moved, labels=None)
         finally:
             if collector is not None:
                 collector.set_attention_mask(None)
+        ce_loss = causal_lm_loss(
+            output.logits,
+            moved["labels"],
+            vocab_size=model.config.vocab_size,
+        )
         if config.method.name == "lwf" and engine.context.task_index > 0:
             teacher = teacher_forward(model, strategy.teacher_parameters, moved)
             engine.context.method_data["auxiliary_forwards"] = (
@@ -1032,7 +1065,7 @@ def run_experiment(config: RootConfig) -> int:
             student_hidden = getattr(output, "hidden_states", None)
             teacher_hidden = getattr(teacher, "hidden_states", None)
             if student_hidden is None or teacher_hidden is None:
-                distillation = output.loss.new_zeros(())
+                distillation = ce_loss.new_zeros(())
             else:
                 distillation = answer_token_hidden_mse(
                     student_hidden[-1], teacher_hidden[-1], moved["labels"]
@@ -1041,9 +1074,9 @@ def run_experiment(config: RootConfig) -> int:
                 lambda requested_temperature, value=distillation: value
             )
         engine.context.method_data.setdefault("task_losses", []).append(
-            float(output.loss.detach().item())
+            float(ce_loss.detach().item())
         )
-        return output.loss
+        return ce_loss
 
     def training_batches(task: str, epoch: int) -> Any:
         loader = train_loaders[task]
