@@ -1,0 +1,10 @@
+name: rank_ablation_v1
+models: [qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+orders: [order_1]
+methods: [seq_lora, projected_lora, sfor, olora, bod_olora]
+ranks: [4, 8, 16, 32]
+alpha_over_rank: 4
+seeds: [42, 2026, 38]
+variant: rank_ablation_v1
+namespace: rank_ablation_v1

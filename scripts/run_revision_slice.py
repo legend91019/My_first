@@ -54,6 +54,8 @@ def prepare_execution_cells(
         "projected_ablation_v1",
         "olora_ablation_v1",
         "olora_ablation_v2",
+        "rank_ablation_v1",
+        "qwen3_scaling_v1",
     }
     if normalized not in {
         "main",

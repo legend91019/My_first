@@ -150,10 +150,17 @@ def detach_mechanism_feature_hooks(context: Any, trace_controller: Any) -> None:
     collector.remove_hooks()
 
 
-def should_record_probe(completed_optimizer_steps: int, interval: int) -> bool:
+def should_record_probe(
+    completed_optimizer_steps: int,
+    interval: int,
+    *,
+    is_task_endpoint: bool = False,
+) -> bool:
     if interval <= 0:
         raise ValueError("probe interval must be positive")
-    return completed_optimizer_steps > 0 and completed_optimizer_steps % interval == 0
+    return completed_optimizer_steps > 0 and (
+        completed_optimizer_steps % interval == 0 or is_task_endpoint
+    )
 
 
 def replay_sequence_step_count(
@@ -610,6 +617,13 @@ def _mechanism_trace_enabled(config: RootConfig) -> bool:
     return config.experiment.variant in {
         "mechanism_trace_v1",
         "projected_ablation_v1",
+    }
+
+
+def _endpoint_probe_enabled(config: RootConfig) -> bool:
+    return config.experiment.variant in {
+        "rank_ablation_v1",
+        "qwen3_scaling_v1",
     }
 
 
@@ -1473,7 +1487,11 @@ def run_experiment(config: RootConfig) -> int:
             return
         step_number = context.sequence_optimizer_step
         if not config.probe.enabled or not should_record_probe(
-            step_number, config.probe.every_optimizer_steps
+            step_number,
+            config.probe.every_optimizer_steps,
+            is_task_endpoint=(
+                context.task_optimizer_step == context.planned_task_steps
+            ),
         ):
             return
         handles = list(iter_peft_lora_handles(model))
@@ -1576,6 +1594,14 @@ def run_experiment(config: RootConfig) -> int:
             gauge_normalized=config.probe.gauge_normalization,
             delta_ba_norm=math.sqrt(delta_ba_norm_squared),
             task_delta_ba_norm=math.sqrt(task_delta_ba_norm_squared),
+            endpoint=(
+                context.task_optimizer_step == context.planned_task_steps
+            ),
+            task_optimizer_step=context.task_optimizer_step,
+            endpoint_effective_drift_norm=math.sqrt(task_delta_ba_norm_squared),
+            endpoint_old_subspace_drift_norm=(
+                math.sqrt(blocked_delta_squared)
+            ),
             output_perturbation_norm=math.sqrt(
                 output_perturbation_squared / max(output_anchor_count, 1)
             ),
@@ -1622,7 +1648,9 @@ def run_experiment(config: RootConfig) -> int:
         model=model,
     )
     feature_collector = restore_feature_collector(
-        config.method.name, restored_runtime_state, force=trace_enabled
+        config.method.name,
+        restored_runtime_state,
+        force=trace_enabled or _endpoint_probe_enabled(config),
     )
     if trace_enabled and feature_collector is None:
         feature_collector = HistoricalFeatureCollector(256)

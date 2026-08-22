@@ -121,6 +121,9 @@ def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
         )
         if not all(path.is_file() for path in required_trace):
             return False
+    if variant in {"rank_ablation_v1", "qwen3_scaling_v1"}:
+        if not (run_root / "probes" / "steps.parquet").is_file():
+            return False
     return True
 
 

@@ -169,20 +169,24 @@ def validate_config(config: RootConfig) -> None:
         if task.train_samples <= 0 or task.test_samples <= 0:
             errors.append(f"sample counts must be positive for {task.name}")
     if config.benchmark.name in OFFICIAL_BENCHMARKS:
-        fixed_total_rank = config.experiment.variant == "fixed_total_rank"
-        if fixed_total_rank:
+        variable_rank = config.experiment.variant in {
+            "fixed_total_rank",
+            "rank_ablation_v1",
+        }
+        if variable_rank:
             if (config.method.rank, config.method.alpha) not in {
                 (2, 4),
                 (8, 32),
+                (4, 16),
+                (16, 64),
+                (32, 128),
             }:
-                errors.append(
-                    "fixed-total-rank v3 requires rank/alpha 2/4 or 8/32"
-                )
+                errors.append("rank ablation v3 requires alpha/r=4")
         elif config.method.rank != 8:
             errors.append("official CL protocol requires rank=8")
         if tuple(config.method.target_modules) != ("q_proj", "v_proj"):
             errors.append("official CL protocol requires q_proj/v_proj targets")
-        if (not fixed_total_rank and config.method.alpha != 32) or (
+        if (not variable_rank and config.method.alpha != 32) or (
             config.method.dropout != 0.1
         ):
             errors.append("official CL protocol requires alpha=32 and dropout=0.1")

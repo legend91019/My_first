@@ -34,6 +34,14 @@ MAIN_METHODS = (
     "olora_bsr",
     "sd_lora_bsr",
 )
+RANK_ABLATION_METHODS = (
+    "seq_lora",
+    "projected_lora",
+    "sfor",
+    "olora",
+    "bod_olora",
+)
+SCALING_ABLATION_METHODS = RANK_ABLATION_METHODS
 FAITHFUL_MAIN_MODELS = ("qwen3_4b_base", "qwen3_8b_base")
 FAITHFUL_MAIN_ORDERS = ("order_1", "order_2", "order_3")
 FAITHFUL_MAIN_BENCHMARK = "official_cl_benchmark_v3"
@@ -229,6 +237,71 @@ def expand_olora_ablation_v2() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_rank_ablation_v1() -> tuple[ExperimentCell, ...]:
+    """Faithful Qwen3-8B rank cohort; endpoint probes are retained."""
+    cells = _grid(
+        "rank_ablation_v1",
+        "standard_cl_rank_ablation_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=RANK_ABLATION_METHODS,
+        ranks=(4, 8, 16, 32),
+        orders=("order_1",),
+        variants=("rank_ablation_v1",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/rank_ablation_v1",
+            "probe.every_optimizer_steps=50",
+            "probe.anchor_samples=256",
+            "probe.logit_anchor_samples=256",
+            "probe.analysis_seed=1729",
+        ),
+    )
+    return tuple(
+        ExperimentCell(
+            recipe=cell.recipe,
+            model=cell.model,
+            benchmark=cell.benchmark,
+            method=cell.method,
+            seed=cell.seed,
+            epochs=cell.epochs,
+            rank=cell.rank,
+            order=cell.order,
+            variant=cell.variant,
+            artifacts=cell.artifacts,
+            namespace=cell.namespace,
+            overrides=cell.overrides + (f"method.alpha={cell.rank * 4}",),
+        )
+        for cell in cells
+    )
+
+
+def expand_qwen3_scaling_v1() -> tuple[ExperimentCell, ...]:
+    """Fixed-rank Qwen3 family scaling cohort with complete Standard CL."""
+    return _grid(
+        "qwen3_scaling_v1",
+        "standard_cl_qwen3_scaling_v1",
+        models=(
+            "qwen3_0_6b_base",
+            "qwen3_1_7b_base",
+            "qwen3_4b_base",
+            "qwen3_8b_base",
+            "qwen3_14b_base",
+        ),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=SCALING_ABLATION_METHODS,
+        ranks=(8,),
+        orders=("order_1",),
+        variants=("qwen3_scaling_v1",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/qwen3_scaling_v1",
+            "probe.every_optimizer_steps=50",
+            "probe.anchor_samples=256",
+            "probe.logit_anchor_samples=256",
+            "probe.analysis_seed=1729",
+        ),
+    )
+
+
 def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
     return {
         "pilot": _grid(
@@ -262,6 +335,8 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "projected_ablation_v1": expand_projected_ablation_v1(),
         "olora_ablation_v1": expand_olora_ablation_v1(),
         "olora_ablation_v2": expand_olora_ablation_v2(),
+        "rank_ablation_v1": expand_rank_ablation_v1(),
+        "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
         "fixed_total_rank": (
             _grid(
                 "fixed_total_rank",
