@@ -13,7 +13,9 @@
 其他 recipe 数量为：`pilot=3`、`screening=16`、`references=36`、
 `mechanism=9`、`ablation=84`、`scaling=60`、`long_horizon=15`、
 `capacity=60`、`full_references=12`、`sculpting_baseline=12`。
-`revision/all` 当前展开 923 条命令，只用于审计，不建议直接执行。
+`olora_bsr_clean_v1` 是独立的 6-cell 单种子扩展（Qwen3-4B/8B、三个 order、
+seed 42），不进入 `main` 聚合。
+`revision/all` 当前展开 1053 条命令，只用于审计，不建议直接执行。
 
 主表与 validation 均使用 `official_cl_benchmark_v3`。旧
 `standard_cl_4` 结果不得进入主表。36 个 validation cells 完成后生成
@@ -60,7 +62,7 @@ full main grid. `baseline_validation` has 36 cells. `main` has 270 cells:
 failed causal-LM fidelity gate. `fixed_total_rank` is a separate
 288-cell fixed-total-rank sensitivity study and is not a prerequisite for the
 main table; its results must not be merged with the main table. `revision/all`
-currently expands 923 commands and is an audit surface,
+currently expands 1053 commands and is an audit surface,
 not a launch command.
 
 Validation and main cells use `official_cl_benchmark_v3`. The 36 validation cells

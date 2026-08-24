@@ -94,7 +94,7 @@ def test_olora_ablation_adds_only_wrp_only_cells() -> None:
     assert {cell.variant for cell in cells} == {"olora_ablation_v1"}
 
     config = compose_paper_config(cells[0].command().split()[4:])
-    assert config.method.orthogonality_weight == 0.0
+    assert config.method.orthogonality_weight == 0.5
 
 
 def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:

@@ -332,6 +332,23 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(counts["inc_lora"], 18)
         self.assertEqual(counts["mature_sfor"], 18)
 
+    def test_clean_olora_bsr_extension_is_one_seed_six_cell_cohort(self) -> None:
+        cells = expand_revision_recipe("olora_bsr_clean_v1")
+        self.assertEqual(len(cells), 6)
+        self.assertEqual(
+            {cell.model for cell in cells}, {"qwen3_4b_base", "qwen3_8b_base"}
+        )
+        self.assertEqual({cell.method for cell in cells}, {"olora_bsr_clean"})
+        self.assertEqual(
+            {cell.order for cell in cells}, {"order_1", "order_2", "order_3"}
+        )
+        self.assertEqual({cell.seed for cell in cells}, {42})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
+        self.assertEqual({cell.variant for cell in cells}, {"olora_bsr_clean_v1"})
+        self.assertEqual(len(expand_revision_recipe("main")), 270)
+
     def test_faithful_main_grid_auditor_reports_the_complete_axes(self) -> None:
         audit = getattr(revision_experiments, "audit_faithful_main_grid", None)
         self.assertIsNotNone(audit)

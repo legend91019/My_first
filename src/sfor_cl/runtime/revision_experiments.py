@@ -61,6 +61,7 @@ PROJECTED_ABLATION_REUSE_METHODS = ("projected_lora", "sfor")
 
 OLORA_ABLATION_METHODS = ("olora_wrp_only",)
 OLORA_ABLATION_V2_METHODS = ("olora_wrp_only", "olora_bsr_no_wrp")
+OLORA_BSR_CLEAN_METHODS = ("olora_bsr_clean",)
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -237,6 +238,23 @@ def expand_olora_ablation_v2() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_olora_bsr_clean_v1() -> tuple[ExperimentCell, ...]:
+    """Single-seed clean O-LoRA+BSR extension; isolated from the main table."""
+    return _grid(
+        "olora_bsr_clean_v1",
+        "standard_cl_olora_bsr_clean_v1",
+        models=FAITHFUL_MAIN_MODELS,
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_BSR_CLEAN_METHODS,
+        seeds=(42,),
+        orders=FAITHFUL_MAIN_ORDERS,
+        variants=("olora_bsr_clean_v1",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_bsr_clean_v1_20260824",
+        ),
+    )
+
+
 def expand_rank_ablation_v1() -> tuple[ExperimentCell, ...]:
     """Faithful Qwen3-8B rank cohort; endpoint probes are retained."""
     cells = _grid(
@@ -335,6 +353,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "projected_ablation_v1": expand_projected_ablation_v1(),
         "olora_ablation_v1": expand_olora_ablation_v1(),
         "olora_ablation_v2": expand_olora_ablation_v2(),
+        "olora_bsr_clean_v1": expand_olora_bsr_clean_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
         "fixed_total_rank": (

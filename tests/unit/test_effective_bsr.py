@@ -288,3 +288,23 @@ def test_effective_bsr_resets_loss_diagnostics_at_each_task_start() -> None:
         "raw_sum": 0.0,
         "count": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "apply_wrp", "project_a", "retract"),
+    [
+        ("olora_effective_only", False, False, False),
+        ("olora_bsr_clean", True, False, False),
+    ],
+)
+def test_clean_olora_effective_variants_have_independent_components(
+    name: str, apply_wrp: bool, project_a: bool, retract: bool
+) -> None:
+    strategy = create_method(name, MethodConfig(name=name, rank=1))
+
+    assert strategy.host.weight == pytest.approx(0.5)
+    assert strategy.lambda_eff == pytest.approx(1.0)
+    assert strategy.applies_wrp is apply_wrp
+    assert strategy.project_a_gradients is project_a
+    assert strategy.retract_initialization is retract
+    assert strategy.projects_a is False

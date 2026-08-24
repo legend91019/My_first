@@ -133,6 +133,9 @@ def requires_feature_collector(name: str) -> bool:
         "projected_lora_wrp",
         "projected_lora_freeze_b",
         "olora_bsr",
+        "olora_wrp_only",
+        "olora_effective_only",
+        "olora_bsr_clean",
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
@@ -1172,7 +1175,12 @@ def run_experiment(config: RootConfig) -> int:
             start = int(context.method_data.get("task_lwf_diagnostics_start", 0))
             diagnostics = context.method_data.get("lwf_diagnostics", [])[start:]
             loss_components.update(_lwf_loss_components(diagnostics))
-        if config.method.name in {"bod_projected_lora", "bod_olora"}:
+        if config.method.name in {
+            "bod_projected_lora",
+            "bod_olora",
+            "olora_effective_only",
+            "olora_bsr_clean",
+        }:
             loss_components.update(_effective_bsr_loss_components(context.method_data))
         gorp_svd = context.method_data.get("gorp_svd", [])
         collector = context.method_data.get("feature_collector")
@@ -1234,7 +1242,12 @@ def run_experiment(config: RootConfig) -> int:
         method_resources["optimizer_state_bytes"] = _optimizer_state_bytes(
             context.optimizer
         )
-        if config.method.name in {"bod_projected_lora", "bod_olora"}:
+        if config.method.name in {
+            "bod_projected_lora",
+            "bod_olora",
+            "olora_effective_only",
+            "olora_bsr_clean",
+        }:
             narrow = dict(feature_svd.get("ranks", {}))
             wide = dict(feature_svd.get("wide_ranks", {}))
             method_resources["bsr_soft_band_widths"] = {

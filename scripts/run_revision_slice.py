@@ -54,6 +54,7 @@ def prepare_execution_cells(
         "projected_ablation_v1",
         "olora_ablation_v1",
         "olora_ablation_v2",
+        "olora_bsr_clean_v1",
         "rank_ablation_v1",
         "qwen3_scaling_v1",
     }

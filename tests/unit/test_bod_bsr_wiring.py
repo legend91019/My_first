@@ -39,6 +39,10 @@ def test_bod_method_provenance_has_unambiguous_extension_labels(
     assert BOD_BSR_PROVENANCE[name].adaptation == "bod_bsr_v1_extension"
 
 
+def test_bod_olora_is_marked_as_legacy_projected_variant() -> None:
+    assert BOD_BSR_PROVENANCE["bod_olora"].legacy is True
+
+
 @pytest.mark.parametrize(
     "method",
     [

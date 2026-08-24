@@ -22,6 +22,21 @@ def test_wrp_retracts_only_the_blocked_residual() -> None:
     assert post.item() == pytest.approx(0.0)
 
 
+def test_wrp_residual_check_does_not_materialize_identity(monkeypatch) -> None:
+    before = torch.tensor([[1.0, 1.0]])
+    raw = torch.tensor([[3.0, 4.0]])
+    safe = torch.tensor([[1.0, 0.0], [0.0, 0.0]])
+
+    def fail_identity(*args, **kwargs):
+        raise AssertionError("WRP residual path must not allocate an identity matrix")
+
+    monkeypatch.setattr(torch, "eye", fail_identity)
+    repaired, _, post = wrp_tensor(before, raw, safe)
+
+    assert torch.equal(repaired, torch.tensor([[3.0, 1.0]]))
+    assert post.item() == pytest.approx(0.0)
+
+
 class _TwoProjectionModel(nn.Module):
     def __init__(self) -> None:
         super().__init__()
@@ -51,14 +66,17 @@ def test_task_block_bsr_keeps_new_b_trainable(name: str) -> None:
         assert handle.b[:, span.start : span.stop].requires_grad
 
 
-def test_olora_wrp_only_disables_orthogonality_penalty_but_keeps_wrp() -> None:
+def test_olora_wrp_only_preserves_orthogonality_and_only_adds_wrp() -> None:
     strategy = create_method(
         "olora_wrp_only", MethodConfig(name="olora_wrp_only", rank=1)
     )
 
-    assert strategy.host.weight == pytest.approx(0.0)
+    assert strategy.host.weight == pytest.approx(0.5)
     assert strategy.applies_wrp
     assert strategy.host.projects_a is False
+    assert strategy.projects_a is False
+    assert strategy.project_a_gradients is False
+    assert strategy.retract_initialization is False
 
 
 def test_olora_bsr_no_wrp_keeps_orthogonality_but_disables_wrp() -> None:

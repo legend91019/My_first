@@ -9,6 +9,7 @@ class MethodProvenance:
     commit: str
     adaptation: str = "exact_or_protocol"
     omissions: tuple[str, ...] = ()
+    legacy: bool = False
 
 
 def _internal(label: str) -> MethodProvenance:
@@ -59,7 +60,12 @@ MAIN_PROVENANCE = MappingProxyType(
         ),
         "sfor": _internal("SFOR"),
         "mature_sfor": _internal("Mature SFOR"),
-        "olora_bsr": _internal("O-LoRA + BSR"),
+        "olora_bsr": MethodProvenance(
+            "O-LoRA + BSR",
+            "internal:shared-protocol",
+            "v2",
+            legacy=True,
+        ),
         "sd_lora_bsr": _internal("SD-LoRA + BSR"),
     }
 )
@@ -71,6 +77,10 @@ MECHANISM_PROVENANCE = MappingProxyType(
         "olora_wrp_diagnostic": _internal("O-LoRA + WRP (diagnostic)"),
         "olora_wrp_only": _internal("O-LoRA + WRP only"),
         "olora_bsr_no_wrp": _internal("O-LoRA + BSR without WRP"),
+        "olora_effective_only": _internal(
+            "O-LoRA + effective-update drift only"
+        ),
+        "olora_bsr_clean": _internal("O-LoRA + effective-update drift + WRP"),
     }
 )
 
@@ -87,6 +97,7 @@ BOD_BSR_PROVENANCE = MappingProxyType(
             "internal:shared-protocol",
             "bod_bsr_v1",
             "bod_bsr_v1_extension",
+            legacy=True,
         ),
     }
 )

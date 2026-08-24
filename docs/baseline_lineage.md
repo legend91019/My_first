@@ -17,7 +17,11 @@
 | `cl_lora` | LoRA | general/specific adapter | causal-LM adaptation |
 | `gorp` | full Q/V + LoRA | Adam 一阶矩基 | 联合投影 full/A/B 梯度 |
 | `sfor` | LoRA | Task 1 后冻结 B | A gradient projection + WRP |
-| `olora_bsr` | LoRA | O-LoRA host | O-LoRA + BSR |
+| `olora_bsr` (legacy) | LoRA | O-LoRA host | O-LoRA + projected-A BSR |
+| `bod_olora` (legacy) | LoRA | O-LoRA host + effective-update loss | projected-A BSR + WRP |
+| `olora_wrp_only` | LoRA | O-LoRA host | O-LoRA + post-step WRP only |
+| `olora_effective_only` | LoRA | O-LoRA host | O-LoRA + effective-update drift only |
+| `olora_bsr_clean` | LoRA | O-LoRA host | O-LoRA + effective-update drift + post-step WRP |
 | `sd_lora_bsr` | LoRA | SD-LoRA host | SD-LoRA + BSR |
 | `mature_sfor` | LoRA | 有界新增 B 列 | SFOR + adaptive subspace + bounded expansion |
 | `per_task_lora` | LoRA | 每任务从基础模型重启 | 单任务 acquisition reference |

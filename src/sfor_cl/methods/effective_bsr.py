@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 import torch
 
-from sfor_cl.methods.bsr import wrp_tensor
+from sfor_cl.methods.bsr import wrp_tensor_from_core
 from sfor_cl.models.adapters import iter_peft_lora_handles
 
 
@@ -85,6 +85,9 @@ class EffectiveUpdateBsrStrategy:
         k_min: int = 4,
         max_k: int = 20,
         wide_max_k: int = 64,
+        apply_wrp: bool = True,
+        project_a_gradients: bool = True,
+        retract_initialization: bool = True,
     ) -> None:
         if mode not in {"shared", "task_block"}:
             raise ValueError("effective-update BSR mode must be shared or task_block")
@@ -99,9 +102,18 @@ class EffectiveUpdateBsrStrategy:
         self.k_min = int(k_min)
         self.max_k = int(max_k)
         self.wide_max_k = int(wide_max_k)
+        self.applies_wrp = bool(apply_wrp)
+        self.project_a_gradients = bool(project_a_gradients)
+        self.retract_initialization = bool(retract_initialization)
+        self.projects_a = bool(
+            self.project_a_gradients or getattr(host, "projects_a", False)
+        )
         self.anchors: dict[str, EffectiveUpdateAnchor] = {}
         self._a_before: dict[str, Any] = {}
         self.last_wrp_violations: dict[str, tuple[float, float]] = {}
+        self._validated_cores: set[str] = set()
+        self._core_cache: dict[str, Any] = {}
+        self._wide_core_cache: dict[str, Any] = {}
 
     @property
     def block_manager(self) -> Any:
@@ -120,13 +132,19 @@ class EffectiveUpdateBsrStrategy:
 
     def _projector(self, context: Any, handle: Any) -> Any:
         projector = self._subspace(context, handle.name).projector
-        return torch.as_tensor(
-            projector, device=handle.a.device, dtype=torch.float32
-        )
+        return torch.as_tensor(projector, dtype=torch.float32)
 
     def _wide_core(self, context: Any, handle: Any) -> Any:
-        core = self._subspace(context, handle.name).wide_core
-        return torch.as_tensor(core, device=handle.a.device, dtype=torch.float32)
+        cached = self._wide_core_cache.get(handle.name)
+        if cached is not None and cached.device == handle.a.device:
+            return cached
+        core = torch.as_tensor(
+            self._subspace(context, handle.name).wide_core,
+            device=handle.a.device,
+            dtype=torch.float32,
+        )
+        self._wide_core_cache[handle.name] = core
+        return core
 
     def _current_factors(self, handle: Any) -> tuple[Any, Any]:
         if self.mode == "shared":
@@ -146,6 +164,9 @@ class EffectiveUpdateBsrStrategy:
             prepare(model, state["host"])
 
     def before_task(self, context: Any) -> None:
+        self._validated_cores.clear()
+        self._core_cache.clear()
+        self._wide_core_cache.clear()
         context.method_data["historical_wide_max_k"] = self.wide_max_k
         context.method_data["effective_bsr_loss"] = {
             "weighted_sum": 0.0,
@@ -165,16 +186,12 @@ class EffectiveUpdateBsrStrategy:
             handle.name: self._projector(context, handle).cpu()
             for handle in handles
         }
-        if self.mode == "task_block":
+        if self.mode == "task_block" and self.applies_wrp and self.retract_initialization:
             with torch.no_grad():
                 for handle in handles:
                     current_a, _ = self._current_factors(handle)
                     zero = torch.zeros_like(current_a)
-                    repaired, _, post = wrp_tensor(
-                        zero,
-                        current_a,
-                        self._projector(context, handle),
-                    )
+                    repaired, _, post = self._wrp(context, handle, zero, current_a)
                     current_a.copy_(repaired)
                     tolerance = 1e-5 * max(
                         1.0, float(current_a.float().norm().item())
@@ -229,7 +246,11 @@ class EffectiveUpdateBsrStrategy:
 
     def project_gradients(self, context: Any) -> None:
         self.host.project_gradients(context)
-        if context.task_index == 0 or bool(getattr(self.host, "projects_a", False)):
+        if (
+            context.task_index == 0
+            or bool(getattr(self.host, "projects_a", False))
+            or not self.project_a_gradients
+        ):
             return
         for handle in self._handles(context):
             if handle.a.grad is None:
@@ -240,12 +261,14 @@ class EffectiveUpdateBsrStrategy:
             if self.mode == "task_block":
                 span = self.block_manager.current(handle.name)
                 gradient = gradient[span.start : span.stop]
-            projected = gradient.float() @ self._projector(context, handle)
+            core = self._core(context, handle)
+            safe_gradient = gradient.float() - (gradient.float() @ core) @ core.T
+            projected = safe_gradient
             gradient.copy_(projected.to(gradient.dtype))
 
     def before_optimizer_step(self, context: Any) -> None:
         self.host.before_optimizer_step(context)
-        if context.task_index == 0:
+        if context.task_index == 0 or not self.applies_wrp:
             return
         self._a_before = {
             handle.name: self._current_factors(handle)[0].detach().float().clone()
@@ -254,15 +277,13 @@ class EffectiveUpdateBsrStrategy:
 
     def after_optimizer_step(self, context: Any) -> None:
         self.host.after_optimizer_step(context)
-        if context.task_index == 0:
+        if context.task_index == 0 or not self.applies_wrp:
             return
         with torch.no_grad():
             for handle in self._handles(context):
                 current_a, _ = self._current_factors(handle)
-                repaired, pre, post = wrp_tensor(
-                    self._a_before[handle.name],
-                    current_a,
-                    self._projector(context, handle),
+                repaired, pre, post = self._wrp(
+                    context, handle, self._a_before[handle.name], current_a
                 )
                 tolerance = 1e-5 * max(
                     1.0,
@@ -315,6 +336,10 @@ class EffectiveUpdateBsrStrategy:
             "k_min": self.k_min,
             "max_k": self.max_k,
             "wide_max_k": self.wide_max_k,
+            "apply_wrp": self.applies_wrp,
+            "project_a_gradients": self.project_a_gradients,
+            "retract_initialization": self.retract_initialization,
+            "projects_a": self.projects_a,
             "anchors": self.anchors,
             "a_before": self._a_before,
             "last_wrp_violations": self.last_wrp_violations,
@@ -329,7 +354,42 @@ class EffectiveUpdateBsrStrategy:
         self.k_min = int(state["k_min"])
         self.max_k = int(state["max_k"])
         self.wide_max_k = int(state["wide_max_k"])
+        if bool(state.get("apply_wrp", True)) != self.applies_wrp:
+            raise ValueError("effective-update BSR checkpoint WRP mode differs")
+        if bool(state.get("project_a_gradients", True)) != self.project_a_gradients:
+            raise ValueError(
+                "effective-update BSR checkpoint gradient-projection mode differs"
+            )
+        if bool(state.get("retract_initialization", True)) != self.retract_initialization:
+            raise ValueError(
+                "effective-update BSR checkpoint initialization-retraction mode differs"
+            )
+        if bool(state.get("projects_a", self.projects_a)) != self.projects_a:
+            raise ValueError("effective-update BSR checkpoint A-projection mode differs")
         self.anchors = dict(state.get("anchors", {}))
         self._a_before = dict(state.get("a_before", {}))
         self.last_wrp_violations = dict(state.get("last_wrp_violations", {}))
         self.host.load_state_dict(state["host"])
+
+    def _core(self, context: Any, handle: Any) -> Any:
+        cached = self._core_cache.get(handle.name)
+        if cached is not None and cached.device == handle.a.device:
+            return cached
+        core = torch.as_tensor(
+            self._subspace(context, handle.name).core,
+            device=handle.a.device,
+            dtype=torch.float32,
+        )
+        self._core_cache[handle.name] = core
+        return core
+
+    def _wrp(
+        self, context: Any, handle: Any, before: Any, raw: Any
+    ) -> tuple[Any, Any, Any]:
+        core = self._core(context, handle)
+        validate = handle.name not in self._validated_cores
+        result = wrp_tensor_from_core(
+            before, raw, core, validate_core=validate
+        )
+        self._validated_cores.add(handle.name)
+        return result

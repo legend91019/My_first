@@ -50,6 +50,8 @@ REGISTERED_METHODS = frozenset(
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
+        "olora_effective_only",
+        "olora_bsr_clean",
         "olora_wrp_diagnostic",
     }
 )
@@ -84,7 +86,12 @@ def validate_config(config: RootConfig) -> None:
         errors.append("LwF requires positive temperature and non-negative weight")
     if method.n_lora_l1_weight < 0:
         errors.append("N-LoRA effective-update L1 weight must be non-negative")
-    if method.name in {"bod_projected_lora", "bod_olora"}:
+    if method.name in {
+        "bod_projected_lora",
+        "bod_olora",
+        "olora_effective_only",
+        "olora_bsr_clean",
+    }:
         if (
             not math.isfinite(method.bsr_effective_weight)
             or method.bsr_effective_weight < 0.0

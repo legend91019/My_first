@@ -55,19 +55,38 @@ METHODS: dict[str, Callable[[], object]] = {
     "sd_lora": SdLoraStrategy,
     "cl_lora": ClLoraStrategy,
     "gorp": GorpStrategy,
+    # Legacy projected-A implementation retained for checkpoint/result compatibility.
     "olora_bsr": lambda: BsrStrategy(OLoraStrategy(), "task_block"),
     "olora_bsr_no_wrp": lambda: BsrStrategy(
         OLoraStrategy(), "task_block", apply_wrp=False
     ),
     "olora_wrp_only": lambda: BsrStrategy(
-        OLoraStrategy(weight=0.0), "task_block"
+        OLoraStrategy(),
+        "task_block",
+        project_a_gradients=False,
+        retract_initialization=False,
     ),
     "sd_lora_bsr": lambda: BsrStrategy(SdLoraStrategy(), "task_block"),
     "bod_projected_lora": lambda: EffectiveUpdateBsrStrategy(
         BaseSvdStrategy(), "shared"
     ),
+    # Legacy BOD implementation: projected A gradients, initialization retraction,
+    # effective-update drift loss, and post-step WRP.
     "bod_olora": lambda: EffectiveUpdateBsrStrategy(
         OLoraStrategy(), "task_block"
+    ),
+    "olora_effective_only": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(),
+        "task_block",
+        apply_wrp=False,
+        project_a_gradients=False,
+        retract_initialization=False,
+    ),
+    "olora_bsr_clean": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(),
+        "task_block",
+        project_a_gradients=False,
+        retract_initialization=False,
     ),
     "olora_wrp_diagnostic": lambda: BsrStrategy(
         OLoraStrategy(), "task_block"
@@ -129,6 +148,22 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 max_k=config.max_k,
                 wide_max_k=getattr(config, "bsr_wide_max_k", 64),
             )
+        if name in {"olora_effective_only", "olora_bsr_clean"}:
+            return EffectiveUpdateBsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                lambda_eff=getattr(config, "bsr_effective_weight", 1.0),
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                wide_max_k=getattr(config, "bsr_wide_max_k", 64),
+                apply_wrp=name == "olora_bsr_clean",
+                project_a_gradients=False,
+                retract_initialization=False,
+            )
         if name == "sfor":
             return BsrStrategy(
                 BaseSvdStrategy(),
@@ -162,11 +197,16 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
             )
         if name == "olora_wrp_only":
             return BsrStrategy(
-                OLoraStrategy(weight=0.0, base_rank=config.rank),
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
                 "task_block",
                 tau=config.tau,
                 k_min=config.k_min,
                 max_k=config.max_k,
+                project_a_gradients=False,
+                retract_initialization=False,
             )
         if name == "sd_lora_bsr":
             return BsrStrategy(
