@@ -14,6 +14,7 @@ MECHANISM_METHODS = (
     "olora_wrp_only",
     "olora_bsr",
 )
+OLORA_COMPONENT_METHODS = ("olora_hard_only", "olora_effective_only")
 PROJECTED_ABLATION_METHODS = (
     "projected_lora",
     "projected_lora_wrp",
@@ -122,8 +123,10 @@ def _partial_spearman(
 
 def compute_trace_correlations(
     frame: pd.DataFrame,
+    *,
+    expected_methods: tuple[str, ...] = MECHANISM_METHODS,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    validated = validate_trace_cohort(frame)
+    validated = validate_trace_cohort(frame, expected_methods=expected_methods)
     run_rows: list[dict[str, Any]] = []
     for (method, seed), group in validated.groupby(["method", "seed"], sort=False):
         step = group["local_step"].to_numpy(dtype=np.float64)
@@ -148,7 +151,7 @@ def compute_trace_correlations(
         if column not in {"method", "seed", "n_points"}
     )
     method_rows: list[dict[str, Any]] = []
-    for method in MECHANISM_METHODS:
+    for method in expected_methods:
         group = run_table[run_table["method"] == method]
         row: dict[str, Any] = {"method": method, "n_seeds": len(group)}
         for metric in metrics:
@@ -177,16 +180,21 @@ def _step_mean_std(
     return mean, std
 
 
-def render_mechanism_trace_panels(frame: pd.DataFrame, stem: Path) -> tuple[Path, Path]:
+def render_mechanism_trace_panels(
+    frame: pd.DataFrame,
+    stem: Path,
+    *,
+    expected_methods: tuple[str, ...] = MECHANISM_METHODS,
+) -> tuple[Path, Path]:
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    validated = validate_trace_cohort(frame)
+    validated = validate_trace_cohort(frame, expected_methods=expected_methods)
     apply_paper_style()
     figure, axes = plt.subplots(2, 2, figsize=(10.2, 6.4))
-    for method in MECHANISM_METHODS:
+    for method in expected_methods:
         selected = validated[validated["method"] == method]
         grouped = selected.groupby("local_step", sort=True)
         x = np.asarray(sorted(selected["local_step"].unique()), dtype=np.float64)

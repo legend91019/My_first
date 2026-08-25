@@ -371,6 +371,38 @@ class SliceRunnerTest(unittest.TestCase):
 
         self.assertEqual(completed, {cell.cell_id})
 
+    def test_component_cells_require_mechanism_trace_artifacts(self) -> None:
+        for recipe in ("olora_component_trace_v1", "olora_component_ablation_v1"):
+            with self.subTest(recipe=recipe):
+                cell = select_cells(recipe, method="olora_hard_only", seed=42)[0]
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    overrides = cell.command().split()[4:]
+                    overrides.append(f"experiment.output_root={root.as_posix()}")
+                    expected = asdict(compose_paper_config(overrides))
+                    valid = root / "valid"
+                    (valid / "metrics").mkdir(parents=True)
+                    (valid / "metrics" / "task_score_matrix.csv").write_text("score")
+                    (valid / "metrics" / "summary.json").write_text("{}")
+                    task_count = 2 if recipe.endswith("trace_v1") else 4
+                    for index, task in enumerate(expected["benchmark"]["tasks"][:task_count]):
+                        stage = valid / "stages" / f"stage_{index + 1:02d}"
+                        stage.mkdir(parents=True)
+                        (stage / "stage.json").write_text(
+                            json.dumps({"stage_index": index, "task": task["name"]})
+                        )
+                        (stage / "training_state.pt").write_bytes(b"checkpoint")
+                    (valid / "stages" / "stage_01" / "mechanism_anchor.safetensors").write_bytes(b"anchor")
+                    (valid / "probes").mkdir()
+                    for name in ("task2_steps.parquet", "layers.parquet", "probe_manifest.json"):
+                        (valid / "probes" / name).write_bytes(b"trace")
+                    (valid / "manifest.json").write_text(
+                        json.dumps({"status": "complete", "config_hash": config_hash(expected)})
+                    )
+                    (valid / "resolved_config.yaml").write_text(json.dumps(expected))
+                    completed = completed_cell_ids(root, (cell,), output_root=root)
+                self.assertEqual(completed, {cell.cell_id})
+
 
 if __name__ == "__main__":
     unittest.main()

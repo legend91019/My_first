@@ -212,10 +212,14 @@ def render_mechanism_figure(
 
 
 def render_mechanism_trace_v1(
-    rows: list[dict[str, Any]], stem: Path
+    rows: list[dict[str, Any]],
+    stem: Path,
+    *,
+    expected_methods: tuple[str, ...] | None = None,
 ) -> tuple[Path, Path]:
     import pandas as pd
 
     from sfor_cl.reporting.mechanism_trace import render_mechanism_trace_panels
 
-    return render_mechanism_trace_panels(pd.DataFrame(rows), stem)
+    kwargs = {} if expected_methods is None else {"expected_methods": expected_methods}
+    return render_mechanism_trace_panels(pd.DataFrame(rows), stem, **kwargs)
