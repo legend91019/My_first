@@ -62,6 +62,12 @@ PROJECTED_ABLATION_REUSE_METHODS = ("projected_lora", "sfor")
 OLORA_ABLATION_METHODS = ("olora_wrp_only",)
 OLORA_ABLATION_V2_METHODS = ("olora_wrp_only", "olora_bsr_no_wrp")
 OLORA_BSR_CLEAN_METHODS = ("olora_bsr_clean",)
+OLORA_COMPONENT_METHODS = (
+    "olora",
+    "olora_hard_only",
+    "olora_effective_only",
+    "bod_olora",
+)
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -255,6 +261,53 @@ def expand_olora_bsr_clean_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def _olora_component_probe_overrides(output_root: str) -> tuple[str, ...]:
+    return (
+        f"experiment.output_root={output_root}",
+        "probe.every_optimizer_steps=10",
+        "probe.anchor_samples=512",
+        "probe.logit_anchor_samples=512",
+        "probe.analysis_seed=1729",
+        "probe.batch_size=2",
+        "probe.trace_task_index=1",
+    )
+
+
+def expand_olora_component_trace_v1() -> tuple[ExperimentCell, ...]:
+    """Two-task mechanism cohort for the four O-LoRA component groups."""
+    return _grid(
+        "olora_component_trace_v1",
+        "standard_cl_olora_component_trace_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_COMPONENT_METHODS,
+        orders=("order_1",),
+        variants=("olora_component_trace_v1",),
+        overrides=(
+            "experiment.max_tasks=2",
+            *_olora_component_probe_overrides(
+                "/diskd/znsoft/sfor_runs/olora_component_trace_v1_20260825"
+            ),
+        ),
+    )
+
+
+def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
+    """Full four-task component ablation with the shared trace contract."""
+    return _grid(
+        "olora_component_ablation_v1",
+        "standard_cl_olora_component_ablation_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_COMPONENT_METHODS,
+        orders=("order_1",),
+        variants=("olora_component_ablation_v1",),
+        overrides=_olora_component_probe_overrides(
+            "/diskd/znsoft/sfor_runs/olora_component_ablation_v1_20260825"
+        ),
+    )
+
+
 def expand_rank_ablation_v1() -> tuple[ExperimentCell, ...]:
     """Faithful Qwen3-8B rank cohort; endpoint probes are retained."""
     cells = _grid(
@@ -354,6 +407,8 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "olora_ablation_v1": expand_olora_ablation_v1(),
         "olora_ablation_v2": expand_olora_ablation_v2(),
         "olora_bsr_clean_v1": expand_olora_bsr_clean_v1(),
+        "olora_component_trace_v1": expand_olora_component_trace_v1(),
+        "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
         "fixed_total_rank": (

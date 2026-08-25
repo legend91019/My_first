@@ -50,6 +50,7 @@ REGISTERED_METHODS = frozenset(
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
+        "olora_hard_only",
         "olora_effective_only",
         "olora_bsr_clean",
         "olora_wrp_diagnostic",
@@ -89,6 +90,7 @@ def validate_config(config: RootConfig) -> None:
     if method.name in {
         "bod_projected_lora",
         "bod_olora",
+        "olora_hard_only",
         "olora_effective_only",
         "olora_bsr_clean",
     }:

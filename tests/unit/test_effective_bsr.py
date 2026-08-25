@@ -308,3 +308,37 @@ def test_clean_olora_effective_variants_have_independent_components(
     assert strategy.project_a_gradients is project_a
     assert strategy.retract_initialization is retract
     assert strategy.projects_a is False
+
+
+def test_olora_hard_only_bundles_legacy_hard_protection_without_effective_loss() -> None:
+    strategy = create_method(
+        "olora_hard_only", MethodConfig(name="olora_hard_only", rank=1)
+    )
+
+    assert strategy.host.weight == pytest.approx(0.5)
+    assert strategy.lambda_eff == pytest.approx(0.0)
+    assert strategy.applies_wrp is True
+    assert strategy.project_a_gradients is True
+    assert strategy.retract_initialization is True
+    assert strategy.projects_a is True
+
+
+def test_olora_hard_only_skips_effective_update_loss_path() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "olora_hard_only", MethodConfig(name="olora_hard_only", rank=1)
+    )
+    strategy.before_task(_context(model, task_index=0))
+    context = _context(model, task_index=1)
+    context.method_data["effective_bsr_loss"] = {
+        "weighted_sum": 0.0,
+        "raw_sum": 0.0,
+        "count": 0,
+    }
+
+    loss = torch.tensor(3.0, requires_grad=True)
+    result = strategy.augment_loss(loss, context)
+
+    expected = strategy.host.augment_loss(loss, context)
+    torch.testing.assert_close(result, expected)
+    assert context.method_data["effective_bsr_loss"]["count"] == 0

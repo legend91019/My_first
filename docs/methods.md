@@ -21,6 +21,9 @@ EWC 保存并累加所有历史任务的 Fisher 约束，而不是只覆盖保�
 - `gorp` 同时训练选定 full Q/V 权重与低秩因子，并使用 Adam 一阶矩投影。
 - `sfor` 是 Freeze-B + A-gradient projection + WRP 的 hard repair；另有
   O-LoRA + BSR 和归档的 SD-LoRA + BSR 扩展。
+- `olora_hard_only` 是旧 `bod_olora` 的硬保护消融（A-gradient projection、
+  初始化回撤、WRP），`olora_effective_only` 只保留 effective-update drift loss；
+  二者与 `bod_olora` 不进入主表。
 
 SFOR 在 Task 1 联合训练 A/B，之后冻结 B。对历史右奇异核心：
 
@@ -58,6 +61,10 @@ causal-LM adaptations. GORP trains selected full Q/V weights together with its
 low-rank factors. SFOR is the Freeze-B + A-gradient projection + WRP hard
 repair. O-LoRA + BSR tests transfer to a rank-growing host; the historical
 SD-LoRA + BSR extension remains archival.
+The isolated `olora_hard_only` ablation keeps the legacy BOD hard package
+(A-gradient projection, initialization retraction, and WRP) while setting the
+effective-update drift weight to zero; `olora_effective_only` keeps only that
+loss. Neither is part of the main table.
 
 SFOR jointly trains A/B on Task 1, freezes B afterward, projects A gradients,
 and applies WRP once per real optimizer update. Mature SFOR preserves the

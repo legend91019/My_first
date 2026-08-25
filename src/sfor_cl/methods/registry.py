@@ -75,6 +75,16 @@ METHODS: dict[str, Callable[[], object]] = {
     "bod_olora": lambda: EffectiveUpdateBsrStrategy(
         OLoraStrategy(), "task_block"
     ),
+    # Intermediate ablation: legacy A projection + initialization retraction +
+    # WRP, with the effective-update drift term disabled.
+    "olora_hard_only": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(),
+        "task_block",
+        lambda_eff=0.0,
+        apply_wrp=True,
+        project_a_gradients=True,
+        retract_initialization=True,
+    ),
     "olora_effective_only": lambda: EffectiveUpdateBsrStrategy(
         OLoraStrategy(),
         "task_block",
@@ -147,6 +157,22 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 k_min=config.k_min,
                 max_k=config.max_k,
                 wide_max_k=getattr(config, "bsr_wide_max_k", 64),
+            )
+        if name == "olora_hard_only":
+            return EffectiveUpdateBsrStrategy(
+                OLoraStrategy(
+                    weight=config.orthogonality_weight,
+                    base_rank=config.rank,
+                ),
+                "task_block",
+                lambda_eff=0.0,
+                tau=config.tau,
+                k_min=config.k_min,
+                max_k=config.max_k,
+                wide_max_k=getattr(config, "bsr_wide_max_k", 64),
+                apply_wrp=True,
+                project_a_gradients=True,
+                retract_initialization=True,
             )
         if name in {"olora_effective_only", "olora_bsr_clean"}:
             return EffectiveUpdateBsrStrategy(

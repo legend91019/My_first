@@ -349,6 +349,22 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual({cell.variant for cell in cells}, {"olora_bsr_clean_v1"})
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
+    def test_olora_component_recipes_are_isolated_twelve_cell_cohorts(self) -> None:
+        trace = expand_revision_recipe("olora_component_trace_v1")
+        ablation = expand_revision_recipe("olora_component_ablation_v1")
+        self.assertEqual(len(trace), 12)
+        self.assertEqual(len(ablation), 12)
+        self.assertEqual(
+            {cell.method for cell in trace},
+            {"olora", "olora_hard_only", "olora_effective_only", "bod_olora"},
+        )
+        self.assertEqual(
+            {cell.method for cell in ablation},
+            {"olora", "olora_hard_only", "olora_effective_only", "bod_olora"},
+        )
+        self.assertTrue(all(cell.namespace == "revision" for cell in trace + ablation))
+        self.assertEqual(len(expand_revision_recipe("main")), 270)
+
     def test_faithful_main_grid_auditor_reports_the_complete_axes(self) -> None:
         audit = getattr(revision_experiments, "audit_faithful_main_grid", None)
         self.assertIsNotNone(audit)

@@ -215,7 +215,7 @@ class EffectiveUpdateBsrStrategy:
 
     def augment_loss(self, loss: Any, context: Any) -> Any:
         combined = self.host.augment_loss(loss, context)
-        if context.task_index == 0:
+        if context.task_index == 0 or self.lambda_eff == 0.0:
             return combined
         layers = {}
         for handle in self._handles(context):

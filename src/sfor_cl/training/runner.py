@@ -139,6 +139,7 @@ def requires_feature_collector(name: str) -> bool:
         "sd_lora_bsr",
         "bod_projected_lora",
         "bod_olora",
+        "olora_hard_only",
         "olora_wrp_diagnostic",
     }
 

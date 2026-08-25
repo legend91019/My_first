@@ -5,13 +5,46 @@ from types import SimpleNamespace
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.revision_experiments import (
     MECHANISM_TRACE_METHODS,
+    OLORA_COMPONENT_METHODS,
     PROJECTED_ABLATION_NEW_METHODS,
     PROJECTED_ABLATION_REUSE_METHODS,
     expand_mechanism_trace_v1,
+    expand_olora_component_ablation_v1,
+    expand_olora_component_trace_v1,
     expand_olora_ablation_v1,
     expand_olora_ablation_v2,
     expand_projected_ablation_v1,
 )
+
+
+def test_olora_component_trace_v1_is_a_four_method_two_task_cohort() -> None:
+    cells = expand_olora_component_trace_v1()
+
+    assert len(cells) == 12
+    assert {cell.method for cell in cells} == set(OLORA_COMPONENT_METHODS)
+    assert {cell.model for cell in cells} == {"qwen3_8b_base"}
+    assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
+    assert {cell.order for cell in cells} == {"order_1"}
+    assert {cell.seed for cell in cells} == {42, 2026, 38}
+    assert {cell.variant for cell in cells} == {"olora_component_trace_v1"}
+    assert all("experiment.max_tasks=2" in cell.overrides for cell in cells)
+    assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
+    assert all("olora_component_trace_v1_20260825" in cell.command() for cell in cells)
+
+
+def test_olora_component_ablation_v1_is_a_four_method_full_sequence_cohort() -> None:
+    cells = expand_olora_component_ablation_v1()
+
+    assert len(cells) == 12
+    assert {cell.method for cell in cells} == set(OLORA_COMPONENT_METHODS)
+    assert {cell.model for cell in cells} == {"qwen3_8b_base"}
+    assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
+    assert {cell.order for cell in cells} == {"order_1"}
+    assert {cell.seed for cell in cells} == {42, 2026, 38}
+    assert {cell.variant for cell in cells} == {"olora_component_ablation_v1"}
+    assert all("experiment.max_tasks=2" not in cell.overrides for cell in cells)
+    assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
+    assert all("olora_component_ablation_v1_20260825" in cell.command() for cell in cells)
 from scripts.run_revision_slice import prepare_execution_cells
 from sfor_cl.runtime.validation_selection import load_deployment_identity
 from sfor_cl.training.runner import detach_mechanism_feature_hooks

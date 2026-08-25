@@ -19,6 +19,7 @@
 | `sfor` | LoRA | Task 1 后冻结 B | A gradient projection + WRP |
 | `olora_bsr` (legacy) | LoRA | O-LoRA host | O-LoRA + projected-A BSR |
 | `bod_olora` (legacy) | LoRA | O-LoRA host + effective-update loss | projected-A BSR + WRP |
+| `olora_hard_only` | LoRA | O-LoRA host | bundled projected-A + initialization retraction + WRP; effective loss disabled |
 | `olora_wrp_only` | LoRA | O-LoRA host | O-LoRA + post-step WRP only |
 | `olora_effective_only` | LoRA | O-LoRA host | O-LoRA + effective-update drift only |
 | `olora_bsr_clean` | LoRA | O-LoRA host | O-LoRA + effective-update drift + post-step WRP |
