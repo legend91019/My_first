@@ -15,10 +15,10 @@
 `capacity=60`、`full_references=12`、`sculpting_baseline=12`。
 `olora_bsr_clean_v1` 是独立的 6-cell 单种子扩展（Qwen3-4B/8B、三个 order、
 seed 42），不进入 `main` 聚合。
-`olora_component_trace_v1` 和 `olora_component_ablation_v1` 是独立的四组
-O-LoRA 组件消融：`olora`、`olora_hard_only`、`olora_effective_only`、
-`bod_olora`。前者只跑 DBpedia -> Amazon 两任务机制追踪，后者跑完整四任务；
-每个 recipe 都是 12 cells（四方法 x 三 seeds），使用新输出根，不能与旧
+`olora_component_trace_v1` 和 `olora_component_ablation_v1` 是只包含两个中间体
+的独立 O-LoRA 组件实验：`olora_hard_only`、`olora_effective_only`。前者只跑
+DBpedia -> Amazon 两任务机制追踪，后者跑完整四任务；每个 recipe 都是 6 cells
+（两方法 x 三 seeds），使用新输出根，不能与旧
 `olora_ablation_v1/v2`、`olora_bsr_clean_v1` 或 `main` 合并。
 `revision/all` 当前展开 1053 条命令，只用于审计，不建议直接执行。
 
@@ -70,8 +70,8 @@ main table; its results must not be merged with the main table. `revision/all`
 currently expands 1053 commands and is an audit surface,
 not a launch command.
 The isolated `olora_component_trace_v1` and `olora_component_ablation_v1`
-recipes each contain 12 cells (four methods x three seeds): `olora`,
-`olora_hard_only`, `olora_effective_only`, and legacy `bod_olora`. The trace
+recipes each contain 6 cells (two methods x three seeds): `olora_hard_only` and
+`olora_effective_only`. The trace
 recipe trains only the first two tasks; the ablation recipe trains all four.
 Their fresh output roots are not mergeable with `main`, the legacy
 `olora_ablation_v1/v2` recipes, or `olora_bsr_clean_v1`.

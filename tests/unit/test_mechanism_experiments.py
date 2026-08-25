@@ -17,10 +17,10 @@ from sfor_cl.runtime.revision_experiments import (
 )
 
 
-def test_olora_component_trace_v1_is_a_four_method_two_task_cohort() -> None:
+def test_olora_component_trace_v1_is_a_two_method_two_task_cohort() -> None:
     cells = expand_olora_component_trace_v1()
 
-    assert len(cells) == 12
+    assert len(cells) == 6
     assert {cell.method for cell in cells} == set(OLORA_COMPONENT_METHODS)
     assert {cell.model for cell in cells} == {"qwen3_8b_base"}
     assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
@@ -32,10 +32,10 @@ def test_olora_component_trace_v1_is_a_four_method_two_task_cohort() -> None:
     assert all("olora_component_trace_v1_20260825" in cell.command() for cell in cells)
 
 
-def test_olora_component_ablation_v1_is_a_four_method_full_sequence_cohort() -> None:
+def test_olora_component_ablation_v1_is_a_two_method_full_sequence_cohort() -> None:
     cells = expand_olora_component_ablation_v1()
 
-    assert len(cells) == 12
+    assert len(cells) == 6
     assert {cell.method for cell in cells} == set(OLORA_COMPONENT_METHODS)
     assert {cell.model for cell in cells} == {"qwen3_8b_base"}
     assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}

@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Register the bundled hard-protection intermediate and add isolated mechanism/ablation recipes for the four-way O-LoRA component comparison.
+**Goal:** Register the bundled hard-protection intermediate and add isolated mechanism/ablation recipes for the two requested intermediate variants.
 
-**Architecture:** Reuse `EffectiveUpdateBsrStrategy` and `OLoraStrategy`; only the new registry factory supplies `lambda_eff=0` while retaining legacy projection, initialization retraction, and WRP. Add executable recipe expansion beside existing revision recipes, with fresh namespaces/output roots and no changes to `main` or legacy recipes.
+**Architecture:** Reuse `EffectiveUpdateBsrStrategy` and `OLoraStrategy`; `olora_hard_only` supplies `lambda_eff=0` while retaining legacy projection, initialization retraction, and WRP, and `olora_effective_only` disables the hard package. Add executable recipe expansion beside existing revision recipes, with fresh namespaces/output roots and no changes to `main` or legacy recipes.
 
 **Tech Stack:** Python 3.11+, PyTorch, pytest, existing `ExperimentCell`/`compose_paper_config` runtime.
 
@@ -23,7 +23,7 @@
 
 **Interfaces:**
 - Consumes: `create_method`, `MethodConfig`, existing `EffectiveUpdateBsrStrategy` attributes.
-- Produces: executable assertions for `olora_hard_only` and unchanged clean/full variants.
+- Produces: executable assertions for `olora_hard_only`, `olora_effective_only`, and unchanged legacy variants.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -87,7 +87,7 @@ Expected: PASS.
 
 - [ ] **Step 1: Write failing recipe tests**
 
-Assert each new expansion has 12 cells, exactly the four methods `olora`, `olora_hard_only`, `olora_effective_only`, `bod_olora`, Qwen3-8B, official v3, Order-1, seeds 42/2026/38, a unique variant, and a fresh output root. Assert trace cells include `experiment.max_tasks=2` and probe interval 10; assert full ablation cells do not add a max-task cap and retain the same probe contract.
+Assert each new expansion has 6 cells, exactly the two methods `olora_hard_only`, `olora_effective_only`, Qwen3-8B, official v3, Order-1, seeds 42/2026/38, a unique variant, and a fresh output root. Assert trace cells include `experiment.max_tasks=2` and probe interval 10; assert full ablation cells do not add a max-task cap and retain the same probe contract.
 
 - [ ] **Step 2: Run recipe tests to verify they fail**
 
@@ -101,7 +101,7 @@ Add `OLORA_COMPONENT_METHODS`, two `_grid` helpers, and recipe keys. Use output 
 
 - [ ] **Step 4: Update protocol documentation**
 
-Document the four-group table, the two new recipe names, cell counts, and explicit non-merging with legacy `olora_ablation_v1/v2` and `main`.
+Document the two-intermediate table, the two new recipe names, six-cell counts, and explicit non-merging with legacy `olora_ablation_v1/v2` and `main`.
 
 - [ ] **Step 5: Run recipe tests to verify they pass**
 
@@ -126,7 +126,7 @@ Run: `python -m pytest tests/unit/test_bsr.py tests/unit/test_effective_bsr.py t
 
 Run: `python -c "from sfor_cl.runtime.revision_experiments import expand_revision_recipe; print(len(expand_revision_recipe('olora_component_trace_v1'))); print(len(expand_revision_recipe('olora_component_ablation_v1'))); print(expand_revision_recipe('olora_component_trace_v1')[0].command())"`
 
-Expected: `12`, `12`, and a dry-run command containing `method=olora` or the corresponding cell method, official v3, Order-1, and the new output root.
+Expected: `6`, `6`, and a dry-run command containing `method=olora_hard_only` or the corresponding cell method, official v3, Order-1, and the new output root.
 
 - [ ] **Step 4: Inspect git diff and report deployment protocol**
 

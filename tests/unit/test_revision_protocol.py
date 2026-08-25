@@ -352,15 +352,15 @@ class RevisionProtocolTest(unittest.TestCase):
     def test_olora_component_recipes_are_isolated_twelve_cell_cohorts(self) -> None:
         trace = expand_revision_recipe("olora_component_trace_v1")
         ablation = expand_revision_recipe("olora_component_ablation_v1")
-        self.assertEqual(len(trace), 12)
-        self.assertEqual(len(ablation), 12)
+        self.assertEqual(len(trace), 6)
+        self.assertEqual(len(ablation), 6)
         self.assertEqual(
             {cell.method for cell in trace},
-            {"olora", "olora_hard_only", "olora_effective_only", "bod_olora"},
+            {"olora_hard_only", "olora_effective_only"},
         )
         self.assertEqual(
             {cell.method for cell in ablation},
-            {"olora", "olora_hard_only", "olora_effective_only", "bod_olora"},
+            {"olora_hard_only", "olora_effective_only"},
         )
         self.assertTrue(all(cell.namespace == "revision" for cell in trace + ablation))
         self.assertEqual(len(expand_revision_recipe("main")), 270)

@@ -63,10 +63,8 @@ OLORA_ABLATION_METHODS = ("olora_wrp_only",)
 OLORA_ABLATION_V2_METHODS = ("olora_wrp_only", "olora_bsr_no_wrp")
 OLORA_BSR_CLEAN_METHODS = ("olora_bsr_clean",)
 OLORA_COMPONENT_METHODS = (
-    "olora",
     "olora_hard_only",
     "olora_effective_only",
-    "bod_olora",
 )
 
 TASK_BLOCK_METHODS = (
