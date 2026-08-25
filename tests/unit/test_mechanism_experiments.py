@@ -167,6 +167,17 @@ def test_olora_ablation_execution_uses_deployment_identity(tmp_path) -> None:
         for cell in prepared
     )
 
+    component_prepared = prepare_execution_cells(
+        "olora_component_trace_v1",
+        expand_olora_component_trace_v1(),
+        tmp_path / "missing-lock.json",
+        deployment,
+    )
+    assert all(
+        f'experiment.deployment_commit="{"c" * 40}"' in cell.command()
+        for cell in component_prepared
+    )
+
 
 def test_olora_ablation_v2_has_two_six_cell_methods_and_new_root() -> None:
     cells = expand_olora_ablation_v2()
