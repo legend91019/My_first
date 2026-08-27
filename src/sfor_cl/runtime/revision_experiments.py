@@ -66,6 +66,10 @@ OLORA_COMPONENT_METHODS = (
     "olora_hard_only",
     "olora_effective_only",
 )
+OLORA_COMPONENT_FAMILY_COMPLETION_METHODS = (
+    "olora",
+    "bod_olora",
+)
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -290,6 +294,27 @@ def expand_olora_component_trace_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_olora_component_family_trace_completion_v1() -> tuple[ExperimentCell, ...]:
+    """Missing O-LoRA family trace cells; isolated from the original cohort."""
+    return _grid(
+        "olora_component_family_trace_completion_v1",
+        "standard_cl_olora_component_family_trace_completion_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_COMPONENT_FAMILY_COMPLETION_METHODS,
+        orders=("order_1",),
+        variants=("olora_component_trace_v1",),
+        overrides=(
+            "experiment.max_tasks=2",
+            "method.alpha=32",
+            "method.dropout=0.1",
+            *_olora_component_probe_overrides(
+                "/diskd/znsoft/sfor_runs/olora_component_family_trace_completion_v1_20260827"
+            ),
+        ),
+    )
+
+
 def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
     """Full four-task component ablation with the shared trace contract."""
     return _grid(
@@ -406,6 +431,9 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "olora_ablation_v2": expand_olora_ablation_v2(),
         "olora_bsr_clean_v1": expand_olora_bsr_clean_v1(),
         "olora_component_trace_v1": expand_olora_component_trace_v1(),
+        "olora_component_family_trace_completion_v1": (
+            expand_olora_component_family_trace_completion_v1()
+        ),
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),

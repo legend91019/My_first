@@ -365,6 +365,22 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertTrue(all(cell.namespace == "revision" for cell in trace + ablation))
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
+    def test_olora_component_family_completion_is_isolated_six_cell_cohort(self) -> None:
+        cells = expand_revision_recipe("olora_component_family_trace_completion_v1")
+
+        self.assertEqual(len(cells), 6)
+        self.assertEqual({cell.method for cell in cells}, {"olora", "bod_olora"})
+        self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
+        self.assertEqual({cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"})
+        self.assertEqual({cell.order for cell in cells}, {"order_1"})
+        self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
+        self.assertEqual({cell.variant for cell in cells}, {"olora_component_trace_v1"})
+        self.assertTrue(all("experiment.max_tasks=2" in cell.overrides for cell in cells))
+        self.assertTrue(all("method.alpha=32" in cell.overrides for cell in cells))
+        self.assertTrue(all("method.dropout=0.1" in cell.overrides for cell in cells))
+        self.assertEqual(len({cell.cell_id for cell in cells}), 6)
+        self.assertEqual(len(expand_revision_recipe("main")), 270)
+
     def test_faithful_main_grid_auditor_reports_the_complete_axes(self) -> None:
         audit = getattr(revision_experiments, "audit_faithful_main_grid", None)
         self.assertIsNotNone(audit)
