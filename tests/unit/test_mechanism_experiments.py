@@ -10,6 +10,7 @@ from sfor_cl.runtime.revision_experiments import (
     PROJECTED_ABLATION_NEW_METHODS,
     PROJECTED_ABLATION_REUSE_METHODS,
     expand_mechanism_trace_v1,
+    expand_olora_component_ablation_completion_v1,
     expand_olora_component_family_trace_completion_v1,
     expand_olora_component_ablation_v1,
     expand_olora_component_trace_v1,
@@ -72,6 +73,35 @@ def test_olora_component_family_completion_is_six_cell_isolated_trace() -> None:
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
     assert all(
         "olora_component_family_trace_completion_v1_20260827" in cell.command()
+        for cell in cells
+    )
+    assert len({cell.cell_id for cell in cells}) == 6
+
+
+def test_olora_component_ablation_completion_is_six_cell_full_sequence() -> None:
+    cells = expand_olora_component_ablation_completion_v1()
+
+    assert len(cells) == 6
+    assert {cell.method for cell in cells} == {
+        "olora",
+        "bod_olora",
+    }
+    assert {cell.model for cell in cells} == {"qwen3_8b_base"}
+    assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
+    assert {cell.order for cell in cells} == {"order_1"}
+    assert {cell.seed for cell in cells} == {42, 2026, 38}
+    assert {cell.variant for cell in cells} == {
+        "olora_component_ablation_v1"
+    }
+    assert {cell.recipe for cell in cells} == {
+        "olora_component_ablation_completion_v1"
+    }
+    assert all("experiment.max_tasks=2" not in cell.overrides for cell in cells)
+    assert all("method.alpha=32" in cell.overrides for cell in cells)
+    assert all("method.dropout=0.1" in cell.overrides for cell in cells)
+    assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
+    assert all(
+        "olora_component_ablation_completion_v1_20260827" in cell.command()
         for cell in cells
     )
     assert len({cell.cell_id for cell in cells}) == 6

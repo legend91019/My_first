@@ -315,6 +315,26 @@ def expand_olora_component_family_trace_completion_v1() -> tuple[ExperimentCell,
     )
 
 
+def expand_olora_component_ablation_completion_v1() -> tuple[ExperimentCell, ...]:
+    """Missing full-sequence O-LoRA family cells in a fresh namespace."""
+    return _grid(
+        "olora_component_ablation_completion_v1",
+        "standard_cl_olora_component_ablation_completion_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_COMPONENT_FAMILY_COMPLETION_METHODS,
+        orders=("order_1",),
+        variants=("olora_component_ablation_v1",),
+        overrides=(
+            "method.alpha=32",
+            "method.dropout=0.1",
+            *_olora_component_probe_overrides(
+                "/diskd/znsoft/sfor_runs/olora_component_ablation_completion_v1_20260827"
+            ),
+        ),
+    )
+
+
 def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
     """Full four-task component ablation with the shared trace contract."""
     return _grid(
@@ -433,6 +453,9 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "olora_component_trace_v1": expand_olora_component_trace_v1(),
         "olora_component_family_trace_completion_v1": (
             expand_olora_component_family_trace_completion_v1()
+        ),
+        "olora_component_ablation_completion_v1": (
+            expand_olora_component_ablation_completion_v1()
         ),
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
