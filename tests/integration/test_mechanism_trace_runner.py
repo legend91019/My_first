@@ -217,3 +217,4 @@ def test_free_generation_trace_probe_does_not_require_feature_collector_mask() -
         )()
     )
     assert collector._capture_enabled is True
+    assert collector._hooks == []

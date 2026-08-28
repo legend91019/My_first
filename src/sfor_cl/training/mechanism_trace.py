@@ -245,6 +245,11 @@ class MechanismTraceController:
         local_step = int(context.task_optimizer_step)
         if local_step in self._recorded_steps:
             return
+        # Historical features are complete after Task 1.  Strategies may attach
+        # their collector again at Task 2 startup, but trace probes must run
+        # without those hooks installed.
+        if self.feature_collector is not None:
+            self.feature_collector.remove_hooks()
         if (
             self.probe_anchor is None
             or self.anchor_loss is None
