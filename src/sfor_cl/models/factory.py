@@ -12,6 +12,14 @@ def adaptation_mode(method_name: str) -> str:
     return "full" if method_name in FULL_TUNING_METHODS else "lora"
 
 
+def prepare_model_for_training(model: Any) -> Any:
+    """Configure decoder training to avoid retaining unnecessary activations."""
+    model.config.use_cache = False
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
+    return model
+
+
 def load_model_and_tokenizer(
     model_config: ModelConfig,
     method_config: MethodConfig,
@@ -67,6 +75,7 @@ def load_model_and_tokenizer(
     elif model_config.quantization == "8bit":
         load_options["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
     model = AutoModelForCausalLM.from_pretrained(snapshot, **load_options)
+    prepare_model_for_training(model)
     if adaptation_mode(method_config.name) == "full":
         if model_config.quantization != "none":
             raise ValueError("full fine-tuning requires an unquantized model")
