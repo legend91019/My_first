@@ -20,6 +20,19 @@ def prepare_model_for_training(model: Any) -> Any:
     return model
 
 
+def build_model_load_options(
+    torch_dtype: Any, *, cuda_available: bool
+) -> dict[str, Any]:
+    options: dict[str, Any] = {
+        "local_files_only": True,
+        "torch_dtype": torch_dtype,
+        "low_cpu_mem_usage": True,
+    }
+    if cuda_available:
+        options["device_map"] = "auto"
+    return options
+
+
 def load_model_and_tokenizer(
     model_config: ModelConfig,
     method_config: MethodConfig,
@@ -64,12 +77,9 @@ def load_model_and_tokenizer(
         }[precision]
     except KeyError as exc:
         raise ValueError(f"unsupported training precision {precision!r}") from exc
-    load_options: dict[str, Any] = {
-        "local_files_only": True,
-        "torch_dtype": torch_dtype,
-    }
-    if torch.cuda.is_available():
-        load_options["device_map"] = "auto"
+    load_options = build_model_load_options(
+        torch_dtype, cuda_available=torch.cuda.is_available()
+    )
     if model_config.quantization == "4bit":
         load_options["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
     elif model_config.quantization == "8bit":
