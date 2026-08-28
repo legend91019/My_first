@@ -630,6 +630,7 @@ def _mechanism_trace_enabled(config: RootConfig) -> bool:
     return config.experiment.variant in {
         "mechanism_trace_v1",
         "projected_ablation_v1",
+        "sfor_family_trace_v1",
         "olora_component_trace_v1",
         "olora_component_ablation_v1",
     }
