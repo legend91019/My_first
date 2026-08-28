@@ -61,6 +61,19 @@ def test_projected_wrp_keeps_b_trainable_and_retracts_a() -> None:
     strategy.after_task(context)
 
 
+def test_projected_wrp_projects_a_gradient_when_b_is_trainable() -> None:
+    strategy = create_method(
+        "projected_lora_wrp", MethodConfig(name="projected_lora_wrp", rank=1)
+    )
+    context = _task_two_context(strategy)
+    handle = strategy._handles(context)[0]
+    handle.a.grad = torch.tensor([[2.0, 3.0]])
+
+    strategy.project_gradients(context)
+
+    torch.testing.assert_close(handle.a.grad, torch.tensor([[2.0, 0.0]]))
+
+
 def test_projected_freeze_b_disables_wrp() -> None:
     strategy = create_method(
         "projected_lora_freeze_b",

@@ -115,6 +115,7 @@ def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
     if variant in {
         "mechanism_trace_v1",
         "projected_ablation_v1",
+        "sfor_family_trace_v1",
         "olora_component_trace_v1",
         "olora_component_ablation_v1",
     }:

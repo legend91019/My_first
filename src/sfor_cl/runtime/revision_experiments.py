@@ -70,6 +70,12 @@ OLORA_COMPONENT_FAMILY_COMPLETION_METHODS = (
     "olora",
     "bod_olora",
 )
+SFOR_FAMILY_TRACE_METHODS = (
+    "projected_lora",
+    "projected_lora_wrp",
+    "projected_lora_freeze_b",
+    "sfor",
+)
 
 TASK_BLOCK_METHODS = (
     "inc_lora",
@@ -351,6 +357,27 @@ def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_sfor_family_trace_v1() -> tuple[ExperimentCell, ...]:
+    """Task-1-to-Task-2 mechanism trace for the Projected/SFOR family."""
+    return _grid(
+        "sfor_family_trace_v1",
+        "sfor_family_trace_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=SFOR_FAMILY_TRACE_METHODS,
+        orders=("order_1",),
+        variants=("sfor_family_trace_v1",),
+        overrides=(
+            "experiment.max_tasks=2",
+            "method.alpha=32",
+            "method.dropout=0.1",
+            *_olora_component_probe_overrides(
+                "/diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828"
+            ),
+        ),
+    )
+
+
 def expand_rank_ablation_v1() -> tuple[ExperimentCell, ...]:
     """Faithful Qwen3-8B rank cohort; endpoint probes are retained."""
     cells = _grid(
@@ -458,6 +485,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             expand_olora_component_ablation_completion_v1()
         ),
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
+        "sfor_family_trace_v1": expand_sfor_family_trace_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
         "fixed_total_rank": (

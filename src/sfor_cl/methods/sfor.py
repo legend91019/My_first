@@ -93,7 +93,7 @@ class SforStrategy(NoOpStrategy):
     def project_gradients(self, context: Any) -> None:
         if context.task_index == 0:
             return
-        if not self.freeze_b or not self.gradient_projection:
+        if not self.gradient_projection:
             return
         for handle in self._handles(context):
             if handle.a.grad is None:

@@ -17,6 +17,7 @@ from sfor_cl.runtime.revision_experiments import (
     expand_olora_ablation_v1,
     expand_olora_ablation_v2,
     expand_projected_ablation_v1,
+    expand_sfor_family_trace_v1,
 )
 
 
@@ -165,6 +166,35 @@ def test_projected_ablation_runs_only_two_missing_factorial_variants() -> None:
     assert len({cell.cell_id for cell in cells}) == 6
 
 
+def test_sfor_family_trace_v1_is_exactly_twelve_new_cells() -> None:
+    cells = expand_sfor_family_trace_v1()
+
+    assert len(cells) == 12
+    assert {cell.method for cell in cells} == {
+        "projected_lora",
+        "projected_lora_wrp",
+        "projected_lora_freeze_b",
+        "sfor",
+    }
+    assert {cell.seed for cell in cells} == {42, 2026, 38}
+    assert {cell.model for cell in cells} == {"qwen3_8b_base"}
+    assert {cell.benchmark for cell in cells} == {"official_cl_benchmark_v3"}
+    assert {cell.order for cell in cells} == {"order_1"}
+    assert {cell.variant for cell in cells} == {"sfor_family_trace_v1"}
+    assert {cell.recipe for cell in cells} == {"sfor_family_trace_v1"}
+    assert len({cell.cell_id for cell in cells}) == 12
+    assert all("experiment.max_tasks=2" in cell.overrides for cell in cells)
+    assert all("method.alpha=32" in cell.overrides for cell in cells)
+    assert all("method.dropout=0.1" in cell.overrides for cell in cells)
+    assert all(
+        "/diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828" in cell.command()
+        for cell in cells
+    )
+
+
+def test_sfor_family_trace_v1_uses_mechanism_completion_artifacts() -> None:
+    cells = expand_sfor_family_trace_v1()
+    assert all(cell.variant == "sfor_family_trace_v1" for cell in cells)
 def test_new_paper_cohorts_never_schedule_projected_bsr() -> None:
     methods = {
         cell.method
