@@ -95,6 +95,15 @@ def causal_lm_loss(logits: Any, labels: Any, *, vocab_size: int) -> Any:
     )
 
 
+def model_requires_cuda_move(model: Any) -> bool:
+    if hasattr(model, "hf_device_map"):
+        return False
+    parameter = next(iter(model.parameters()), None)
+    if parameter is None:
+        return True
+    return getattr(parameter.device, "type", None) != "cuda"
+
+
 def restore_feature_collector(
     method_name: str,
     runtime_state: dict[str, Any],
@@ -876,7 +885,7 @@ def run_experiment(config: RootConfig) -> int:
     model, tokenizer = load_model_and_tokenizer(
         config.model, config.method, config.trainer.precision
     )
-    if torch.cuda.is_available() and not hasattr(model, "hf_device_map"):
+    if torch.cuda.is_available() and model_requires_cuda_move(model):
         model.to("cuda")
     train_loaders, test_rows, validation = _load_splits(config, tokenizer)
     strategy: Any = create_method(config.method.name, config.method, seed=config.seed)

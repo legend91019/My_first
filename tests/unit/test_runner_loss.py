@@ -1,6 +1,6 @@
 import torch
 
-from sfor_cl.training.runner import causal_lm_loss
+from sfor_cl.training.runner import causal_lm_loss, model_requires_cuda_move
 
 
 def test_causal_lm_loss_matches_transformers_shifted_cross_entropy() -> None:
@@ -18,3 +18,11 @@ def test_causal_lm_loss_matches_transformers_shifted_cross_entropy() -> None:
     )
 
     torch.testing.assert_close(actual, expected)
+
+
+def test_model_requires_cuda_move_is_false_when_first_parameter_is_on_cuda() -> None:
+    class _Model:
+        def parameters(self):
+            return iter((type("Parameter", (), {"device": torch.device("cuda")})(),))
+
+    assert model_requires_cuda_move(_Model()) is False
