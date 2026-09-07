@@ -51,6 +51,8 @@ REGISTERED_METHODS = frozenset(
         "bod_projected_lora",
         "bod_olora",
         "olora_hard_only",
+        "olora_retraction_only",
+        "olora_retraction_projection",
         "olora_effective_only",
         "olora_bsr_clean",
         "olora_wrp_diagnostic",
@@ -150,6 +152,14 @@ def validate_config(config: RootConfig) -> None:
         errors.append("probe batch size must be positive")
     if config.probe.analysis_seed < 0:
         errors.append("probe analysis seed must be non-negative")
+    if any(
+        value is not None and value <= 0
+        for value in (
+            config.experiment.train_sample_cap,
+            config.experiment.test_sample_cap,
+        )
+    ):
+        errors.append("experiment sample caps must be positive when set")
     if not 0 <= config.probe.trace_task_index < len(config.benchmark.tasks):
         errors.append("probe trace task index must select a benchmark task")
     if config.probe.fisher_quadratic:

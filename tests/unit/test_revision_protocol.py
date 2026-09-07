@@ -397,6 +397,52 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(len({cell.cell_id for cell in cells}), 6)
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
+    def test_olora_hard_protection_recipe_is_exactly_the_requested_twelve_cells(self) -> None:
+        cells = expand_revision_recipe("olora_hard_protection_v1")
+
+        self.assertEqual(len(cells), 12)
+        self.assertEqual(len({cell.cell_id for cell in cells}), 12)
+        self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
+        self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
+        main = [cell for cell in cells if cell.variant == "hard_protection_main_completion_v1"]
+        nested = [cell for cell in cells if cell.variant == "hard_protection_nested_ablation_v1"]
+        self.assertEqual(len(main), 6)
+        self.assertEqual({cell.method for cell in main}, {"olora_hard_only"})
+        self.assertEqual({cell.order for cell in main}, {"order_2", "order_3"})
+        self.assertEqual(len(nested), 6)
+        self.assertEqual(
+            {cell.method for cell in nested},
+            {"olora_retraction_only", "olora_retraction_projection"},
+        )
+        self.assertEqual({cell.order for cell in nested}, {"order_1"})
+        for cell in cells:
+            config = compose_paper_config(cell.command().split()[4:])
+            self.assertFalse(config.experiment.stage_evaluation)
+            self.assertIsNone(config.experiment.train_sample_cap)
+            self.assertFalse(config.probe.enabled)
+            self.assertEqual(config.method.rank, 8)
+            self.assertEqual(config.method.alpha, 32)
+            self.assertEqual(config.method.dropout, 0.1)
+            self.assertEqual(config.method.target_modules, ("q_proj", "v_proj"))
+            self.assertEqual(config.trainer.precision, "bf16")
+            self.assertEqual(config.trainer.scheduler, "constant")
+
+    def test_olora_hard_protection_bridge_is_small_and_exercises_task_two(self) -> None:
+        cells = expand_revision_recipe("olora_hard_protection_bridge_v1")
+
+        self.assertEqual(len(cells), 1)
+        config = compose_paper_config(cells[0].command().split()[4:])
+        self.assertEqual(config.method.name, "olora_hard_only")
+        self.assertEqual(config.benchmark.order, "order_2")
+        self.assertEqual(config.seed, 42)
+        self.assertEqual(config.experiment.max_tasks, 2)
+        self.assertEqual(config.experiment.train_sample_cap, 64)
+        self.assertEqual(config.experiment.test_sample_cap, 32)
+        self.assertFalse(config.experiment.stage_evaluation)
+
     def test_faithful_main_grid_auditor_reports_the_complete_axes(self) -> None:
         audit = getattr(revision_experiments, "audit_faithful_main_grid", None)
         self.assertIsNotNone(audit)

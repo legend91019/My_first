@@ -3,6 +3,7 @@ import unittest
 from sfor_cl.config.schema import (
     BenchmarkConfig,
     EvaluationConfig,
+    ExperimentConfig,
     MethodConfig,
     ProbeConfig,
     RootConfig,
@@ -94,6 +95,21 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(config.probe.analysis_seed, 1729)
         self.assertEqual(config.probe.batch_size, 2)
         self.assertEqual(config.probe.trace_task_index, 1)
+
+    def test_deferred_evaluation_and_sample_caps_validate(self) -> None:
+        validate_config(
+            RootConfig(
+                experiment=ExperimentConfig(
+                    stage_evaluation=False,
+                    train_sample_cap=64,
+                    test_sample_cap=32,
+                )
+            )
+        )
+        with self.assertRaisesRegex(ConfigError, "sample caps"):
+            validate_config(
+                RootConfig(experiment=ExperimentConfig(train_sample_cap=0))
+            )
 
 
 if __name__ == "__main__":

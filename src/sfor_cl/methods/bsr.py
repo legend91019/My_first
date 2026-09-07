@@ -166,7 +166,7 @@ class BsrStrategy:
                 if self.mode == "shared":
                     handle.b.requires_grad_(False)
                     continue
-                if self.applies_wrp and self.retract_initialization:
+                if self.retract_initialization:
                     current = self._current_a(handle)
                     zero = torch.zeros_like(current)
                     repaired, _, post = self._wrp(

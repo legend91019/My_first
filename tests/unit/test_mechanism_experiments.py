@@ -195,6 +195,37 @@ def test_sfor_family_trace_v1_is_exactly_twelve_new_cells() -> None:
 def test_sfor_family_trace_v1_uses_mechanism_completion_artifacts() -> None:
     cells = expand_sfor_family_trace_v1()
     assert all(cell.variant == "sfor_family_trace_v1" for cell in cells)
+
+
+def test_sfor_family_trace_v1_has_a_tracked_yaml_contract_and_runner() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).parents[2]
+    config = root / "configs/experiment/revision/sfor_family_trace_v1.yaml"
+    runner = root / "scripts/run_sfor_family_trace_v1.py"
+    assert config.is_file()
+    assert runner.is_file()
+    text = config.read_text(encoding="utf-8")
+    assert "methods: [projected_lora, projected_lora_wrp, projected_lora_freeze_b, sfor]" in text
+    assert "output_root: /diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828" in text
+
+
+def test_sfor_family_cells_compose_to_the_recorded_v3_protocol() -> None:
+    for cell in expand_sfor_family_trace_v1():
+        config = compose_paper_config(cell.command().split()[4:])
+        assert config.model.alias == "qwen3_8b_base"
+        assert config.benchmark.name == "official_cl_benchmark_v3"
+        assert config.benchmark.order == "order_1"
+        assert config.experiment.max_tasks == 2
+        assert config.method.rank == 8
+        assert config.method.alpha == 32
+        assert config.method.dropout == 0.1
+        assert config.probe.every_optimizer_steps == 10
+        assert config.probe.anchor_samples == 512
+        assert config.probe.logit_anchor_samples == 512
+        assert config.probe.analysis_seed == 1729
+        assert config.probe.batch_size == 2
+        assert config.probe.trace_task_index == 1
 def test_new_paper_cohorts_never_schedule_projected_bsr() -> None:
     methods = {
         cell.method

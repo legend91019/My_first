@@ -24,6 +24,7 @@ from sfor_cl.training import runner as training_runner
 from sfor_cl.training.checkpoint import (
     build_stage_checkpoint,
     load_latest_stage,
+    load_stage,
     save_torch_checkpoint,
 )
 from sfor_cl.training.engine import ContinualEngine, EngineCallbacks, TaskRuntime
@@ -162,6 +163,45 @@ def test_stage_checkpoint_retains_closed_task_runtime_for_audit() -> None:
     assert checkpoint["scheduler"] == scheduler_state
 
 
+def test_explicit_stage_restore_does_not_select_the_latest_checkpoint() -> None:
+    model = _TinyModel()
+    strategy = ReplayStrategy(capacity=3, seed=17)
+    config = {"experiment": "explicit-stage", "seed": 17}
+    with tempfile.TemporaryDirectory() as directory:
+        store = RunStore(Path(directory), stable_run_id(config), config)
+        store.initialize()
+        with torch.no_grad():
+            next(iter(iter_peft_lora_handles(model))).a.fill_(0.25)
+        _write_stage(store, model, strategy, sequence_optimizer_step=1)
+        with torch.no_grad():
+            next(iter(iter_peft_lora_handles(model))).a.fill_(0.75)
+        checkpoint = build_stage_checkpoint(
+            model,
+            strategy,
+            sequence_optimizer_step=2,
+            score_matrix=np.array([[0.75, np.nan], [0.5, 0.8]]),
+            protocol_audit={"method": "ReplayStrategy", "tasks": []},
+        )
+        store.write_stage(
+            1,
+            "task_b",
+            {"optimizer_step": 2},
+            artifacts=lambda stage: save_torch_checkpoint(
+                stage / "training_state.pt", checkpoint
+            ),
+        )
+
+        restored = _TinyModel()
+        state = load_stage(
+            restored, ReplayStrategy(capacity=3, seed=17), store.completed_stages()[0]
+        )
+
+    restored_a = next(iter(iter_peft_lora_handles(restored))).a
+    torch.testing.assert_close(restored_a, torch.full_like(restored_a, 0.25))
+    assert state.next_task_index == 1
+    assert state.sequence_optimizer_step == 1
+
+
 def test_runner_restores_historical_feature_collector_from_runtime_state() -> None:
     source = HistoricalFeatureCollector(sample_budget_per_layer=8)
     source.set_attention_mask(torch.ones(1, 1, dtype=torch.long))
@@ -195,9 +235,7 @@ def _prepare_ewc() -> tuple[nn.Module, Any]:
         EwcState(
             means={"block.q_proj.lora_A.default.weight": np.ones((1, 2), np.float32)},
             fisher={
-                "block.q_proj.lora_A.default.weight": np.full(
-                    (1, 2), 2.0, np.float32
-                )
+                "block.q_proj.lora_A.default.weight": np.full((1, 2), 2.0, np.float32)
             },
             sample_count=2,
         )

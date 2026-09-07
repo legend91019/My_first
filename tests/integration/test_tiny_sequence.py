@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,18 @@ class TinySequenceArtifactTest(unittest.TestCase):
             store.assert_resumable(config)
             with self.assertRaisesRegex(RuntimeError, "config"):
                 store.assert_resumable({"experiment": "different", "seed": 42})
+
+    def test_finalize_can_record_training_complete_without_claiming_evaluation(self) -> None:
+        config = {"experiment": "deferred", "seed": 42}
+        with tempfile.TemporaryDirectory() as directory:
+            store = RunStore(Path(directory), stable_run_id(config), config)
+            store.initialize()
+
+            store.finalize(status="trained")
+
+            manifest = json.loads((store.root / "manifest.json").read_text())
+            self.assertEqual(manifest["status"], "trained")
+            self.assertTrue((store.root / "checksums.json").is_file())
 
     def test_completed_stages_ignore_temporary_directories_and_reject_gaps(
         self,

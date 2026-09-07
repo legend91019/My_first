@@ -149,6 +149,8 @@ def requires_feature_collector(name: str) -> bool:
         "bod_projected_lora",
         "bod_olora",
         "olora_hard_only",
+        "olora_retraction_only",
+        "olora_retraction_projection",
         "olora_wrp_diagnostic",
     }
 
@@ -235,14 +237,16 @@ def estimate_diagonal_fisher(
                     for name, value in batch.items()
                 }
                 output = model(
-                    **{name: value for name, value in single.items() if name != "labels"},
-                    labels=None,
+                    **{name: value for name, value in single.items() if name != "labels"}
                 )
-                causal_lm_loss(
-                    output.logits,
-                    single["labels"],
-                    vocab_size=model.config.vocab_size,
-                ).backward()
+                loss = getattr(output, "loss", None)
+                if loss is None:
+                    loss = causal_lm_loss(
+                        output.logits,
+                        single["labels"],
+                        vocab_size=model.config.vocab_size,
+                    )
+                loss.backward()
                 for name, parameter in tracked.items():
                     if parameter.grad is not None:
                         fisher[name] += parameter.grad.detach().cpu().float().square()
@@ -489,15 +493,23 @@ def _load_splits(
             Path("data/content_lock.json").read_text(encoding="utf-8")
         )["assets"]
     for task_index, task in enumerate(config.benchmark.tasks):
+        train_limit = min(
+            task.train_samples,
+            config.experiment.train_sample_cap or task.train_samples,
+        )
+        test_limit = min(
+            task.test_samples,
+            config.experiment.test_sample_cap or task.test_samples,
+        )
         if config.benchmark.name in OFFICIAL_BENCHMARKS:
             train = load_official_rows(
-                OFFICIAL_DATA_ROOT, task.name, "train", task.train_samples
+                OFFICIAL_DATA_ROOT, task.name, "train", train_limit
             )
             test = (
                 None
                 if config.experiment.variant == "validation_only"
                 else load_official_rows(
-                    OFFICIAL_DATA_ROOT, task.name, "test", task.test_samples
+                    OFFICIAL_DATA_ROOT, task.name, "test", test_limit
                 )
             )
         else:
@@ -509,6 +521,10 @@ def _load_splits(
                 if config.experiment.variant == "validation_only"
                 else load_from_disk(root / "test")
             )
+            if config.experiment.train_sample_cap is not None:
+                train = train.select(range(min(len(train), train_limit)))
+            if test is not None and config.experiment.test_sample_cap is not None:
+                test = test.select(range(min(len(test), test_limit)))
         if content_assets:
             if test is None:
                 raise RuntimeError("content-locked experiment has no test split")
@@ -911,10 +927,18 @@ def run_experiment(config: RootConfig) -> int:
                 "partial_sequence": partial_sequence,
                 "max_tasks": task_limit,
                 "train_caps": {
-                    task.name: task.train_samples for task in config.benchmark.tasks
+                    task.name: min(
+                        task.train_samples,
+                        config.experiment.train_sample_cap or task.train_samples,
+                    )
+                    for task in config.benchmark.tasks
                 },
                 "test_caps": {
-                    task.name: task.test_samples for task in config.benchmark.tasks
+                    task.name: min(
+                        task.test_samples,
+                        config.experiment.test_sample_cap or task.test_samples,
+                    )
+                    for task in config.benchmark.tasks
                 },
                 "labels": {
                     task.name: list(task.labels) for task in config.benchmark.tasks
@@ -1358,6 +1382,8 @@ def run_experiment(config: RootConfig) -> int:
         )
 
     def evaluate_stage(context: Any) -> None:
+        if not config.experiment.stage_evaluation:
+            return
         evaluation_started = time.perf_counter()
         detach_mechanism_feature_hooks(context, trace_controller)
         for task_index in range(context.task_index + 1):
@@ -1736,9 +1762,12 @@ def run_experiment(config: RootConfig) -> int:
             raise RuntimeError("mechanism run completed without trace artifacts")
     probes.write(store.root / "probes" / "steps.parquet")
     stage_probes.write(store.root / "probes" / "stages.parquet")
-    write_score_matrix(
-        store.root / "metrics" / "task_score_matrix.csv", tasks, score_matrix
-    )
-    store.finalize()
+    if config.experiment.stage_evaluation:
+        write_score_matrix(
+            store.root / "metrics" / "task_score_matrix.csv", tasks, score_matrix
+        )
+        store.finalize()
+    else:
+        store.finalize(status="trained")
     print(store.root)
     return 0

@@ -1,0 +1,14 @@
+name: olora_hard_protection_bridge_v1
+cell_count: 1
+model: qwen3_8b_base
+benchmark: official_cl_benchmark_v3
+method: olora_hard_only
+order: order_2
+seed: 42
+max_tasks: 2
+train_sample_cap: 64
+test_sample_cap: 32
+bsr_effective_weight: 0.0
+stage_evaluation: false
+output_root: /diskd/znsoft/sfor_runs/olora_hard_protection_bridge_v1_20260906
+

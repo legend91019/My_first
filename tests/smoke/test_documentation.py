@@ -59,9 +59,7 @@ class DocumentationSmokeTest(unittest.TestCase):
         self,
     ) -> None:
         protocol = Path("docs/standard_protocol.md").read_text(encoding="utf-8")
-        experiments = Path("docs/revision_experiments.md").read_text(
-            encoding="utf-8"
-        )
+        experiments = Path("docs/revision_experiments.md").read_text(encoding="utf-8")
         lineage = Path("docs/baseline_lineage.md").read_text(encoding="utf-8")
         methods = Path("docs/methods.md").read_text(encoding="utf-8")
         combined = "\n".join((protocol, experiments, lineage, methods))
@@ -94,6 +92,43 @@ class DocumentationSmokeTest(unittest.TestCase):
         self.assertIn("fixed-total-rank sensitivity", experiments)
         self.assertIn("must not be merged", experiments)
         self.assertNotIn("IncLoRA is InfLoRA", combined)
+
+    def test_current_experiment_reproduction_commands_are_documented(self) -> None:
+        reproduction = Path("docs/reproduction.md").read_text(encoding="utf-8")
+        for token in (
+            "sfor_family_trace_v1",
+            "olora_component_trace_v1",
+            "olora_component_ablation_v1",
+            "audit_experiment_bundle.py",
+            "plot_mechanism_family.py",
+            "training_state.pt",
+            "probe_manifest_hash",
+        ):
+            self.assertIn(token, reproduction)
+
+    def test_olora_hard_protection_runbook_covers_the_offline_handoff(self) -> None:
+        runbook = Path("docs/olora_hard_protection_runbook.md")
+        self.assertTrue(runbook.is_file())
+        text = runbook.read_text(encoding="utf-8")
+        for token in (
+            "nvidia-smi",
+            "--phase bridge",
+            "--phase formal",
+            "--action evaluate",
+            "--manifest-output",
+            "SKIP complete",
+            "rsync",
+            "scp",
+            "GB10",
+            "17.8-20.1 GPU-hours",
+            "CNY 58-66",
+            "one cell per 40 GB GPU",
+            "probe.enabled=false",
+            "audit_experiment_bundle.py",
+            "olora_hard_protection_audit.json",
+            "mean/std",
+        ):
+            self.assertIn(token, text)
 
 
 if __name__ == "__main__":

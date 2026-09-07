@@ -168,11 +168,14 @@ class EffectiveUpdateBsrStrategy:
         self._core_cache.clear()
         self._wide_core_cache.clear()
         context.method_data["historical_wide_max_k"] = self.wide_max_k
-        context.method_data["effective_bsr_loss"] = {
-            "weighted_sum": 0.0,
-            "raw_sum": 0.0,
-            "count": 0,
-        }
+        if self.lambda_eff > 0.0:
+            context.method_data["effective_bsr_loss"] = {
+                "weighted_sum": 0.0,
+                "raw_sum": 0.0,
+                "count": 0,
+            }
+        else:
+            context.method_data.pop("effective_bsr_loss", None)
         self.host.before_task(context)
         handles = self._handles(context)
         if self.mode == "task_block":
@@ -186,7 +189,7 @@ class EffectiveUpdateBsrStrategy:
             handle.name: self._projector(context, handle).cpu()
             for handle in handles
         }
-        if self.mode == "task_block" and self.applies_wrp and self.retract_initialization:
+        if self.mode == "task_block" and self.retract_initialization:
             with torch.no_grad():
                 for handle in handles:
                     current_a, _ = self._current_factors(handle)

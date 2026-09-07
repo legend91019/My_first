@@ -5,6 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from sfor_cl.runtime.assets import file_sha256
 from sfor_cl.runtime.experiments import ExperimentCell
 from sfor_cl.runtime.manifest import config_hash
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
@@ -58,8 +59,6 @@ def completed_cell_ids(
     for manifest_path in runs_root.glob("*/manifest.json"):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if manifest.get("status") != "complete":
-                continue
             resolved = json.loads(
                 manifest_path.with_name("resolved_config.yaml").read_text(
                     encoding="utf-8"
@@ -77,25 +76,47 @@ def completed_cell_ids(
                     manifest.get("config_hash") != expected_hash
                     or config_hash(resolved) != expected_hash
                     or not _has_complete_artifacts(
-                        manifest_path.parent, expected_config
+                        manifest_path.parent,
+                        expected_config,
+                        status=str(manifest.get("status", "")),
                     )
                 ):
                     continue
+            elif manifest.get("status") != "complete":
+                continue
             completed.add(cell_id)
         except (OSError, json.JSONDecodeError):
             continue
     return completed
 
 
-def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
-    required = (
-        run_root / "metrics" / "task_score_matrix.csv",
-        run_root / "metrics" / "summary.json",
-    )
-    if not all(path.is_file() for path in required):
-        return False
-    tasks = config.get("benchmark", {}).get("tasks", [])
+def _has_complete_artifacts(
+    run_root: Path, config: dict[str, Any], *, status: str
+) -> bool:
     experiment = config.get("experiment", {})
+    deferred = (
+        isinstance(experiment, dict)
+        and experiment.get("stage_evaluation") is False
+    )
+    if status not in ({"trained", "complete"} if deferred else {"complete"}):
+        return False
+    if status == "complete":
+        required = (
+            run_root / "metrics" / "task_score_matrix.csv",
+            run_root / "metrics" / "summary.json",
+        )
+        if not all(path.is_file() for path in required):
+            return False
+    training_checksums: dict[str, str] | None = None
+    if status == "trained":
+        checksums_path = run_root / "checksums.json"
+        if not checksums_path.is_file():
+            return False
+        payload = json.loads(checksums_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return False
+        training_checksums = payload
+    tasks = config.get("benchmark", {}).get("tasks", [])
     max_tasks = experiment.get("max_tasks") if isinstance(experiment, dict) else None
     if max_tasks is not None:
         tasks = tasks[: int(max_tasks)]
@@ -111,6 +132,13 @@ def _has_complete_artifacts(run_root: Path, config: dict[str, Any]) -> bool:
             "name"
         ):
             return False
+        if training_checksums is not None:
+            checkpoint = stage / "training_state.pt"
+            relative = checkpoint.relative_to(run_root).as_posix()
+            if training_checksums.get(relative) != file_sha256(checkpoint):
+                return False
+    if status == "trained":
+        return True
     variant = experiment.get("variant") if isinstance(experiment, dict) else None
     if variant in {
         "mechanism_trace_v1",

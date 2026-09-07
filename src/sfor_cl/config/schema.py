@@ -144,6 +144,9 @@ class ExperimentConfig:
     deployment_tree: str = ""
     deployment_archive_sha256: str = ""
     max_tasks: int | None = None
+    stage_evaluation: bool = True
+    train_sample_cap: int | None = None
+    test_sample_cap: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

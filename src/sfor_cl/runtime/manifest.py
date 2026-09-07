@@ -181,10 +181,12 @@ class RunStore:
             )
         return tuple(records)
 
-    def finalize(self) -> None:
+    def finalize(self, *, status: str = "complete") -> None:
+        if status not in {"complete", "trained"}:
+            raise ValueError("run status must be complete or trained")
         manifest_path = self.root / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        manifest["status"] = "complete"
+        manifest["status"] = status
         atomic_json(manifest_path, manifest)
         atomic_json(
             self.root / "checksums.json",

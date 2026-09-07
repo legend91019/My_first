@@ -7,7 +7,7 @@ from typing import Any, cast
 import numpy as np
 
 from sfor_cl.models.adapters import iter_peft_lora_handles
-from sfor_cl.runtime.manifest import RunStore
+from sfor_cl.runtime.manifest import RunStore, StageRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +85,11 @@ def load_latest_stage(model: Any, strategy: Any, store: RunStore) -> ResumeState
     stages = store.completed_stages()
     if not stages:
         return ResumeState(0, 0, None, {}, {})
-    latest = stages[-1]
-    state = load_torch_checkpoint(latest.path / "training_state.pt")
+    return load_stage(model, strategy, stages[-1])
+
+
+def load_stage(model: Any, strategy: Any, stage: StageRecord) -> ResumeState:
+    state = load_torch_checkpoint(stage.path / "training_state.pt")
     method_state = cast(dict[str, Any], state["method"])
     prepare = getattr(strategy, "prepare_model_for_resume", None)
     if prepare is not None:
@@ -98,7 +101,7 @@ def load_latest_stage(model: Any, strategy: Any, store: RunStore) -> ResumeState
     strategy.load_state_dict(method_state)
     _restore_rng(cast(dict[str, Any], state["rng"]))
     return ResumeState(
-        latest.stage_index + 1,
+        stage.stage_index + 1,
         int(state["sequence_optimizer_step"]),
         state.get("score_matrix"),
         cast(dict[str, Any], state.get("protocol_audit", {})),

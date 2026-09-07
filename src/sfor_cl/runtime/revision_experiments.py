@@ -70,6 +70,10 @@ OLORA_COMPONENT_FAMILY_COMPLETION_METHODS = (
     "olora",
     "bod_olora",
 )
+OLORA_HARD_NESTED_METHODS = (
+    "olora_retraction_only",
+    "olora_retraction_projection",
+)
 SFOR_FAMILY_TRACE_METHODS = (
     "projected_lora",
     "projected_lora_wrp",
@@ -357,6 +361,62 @@ def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def _olora_hard_protection_overrides(output_root: str) -> tuple[str, ...]:
+    return (
+        f"experiment.output_root={output_root}",
+        "experiment.stage_evaluation=false",
+        "method.bsr_effective_weight=0.0",
+        "probe.enabled=false",
+    )
+
+
+def expand_olora_hard_protection_v1() -> tuple[ExperimentCell, ...]:
+    """Order-2/3 hard completion plus the Order-1 nested hard ablation."""
+    output_root = "/diskd/znsoft/sfor_runs/olora_hard_protection_v1_20260906"
+    return _grid(
+        "olora_hard_protection_v1",
+        "standard_cl_olora_hard_protection_main_completion_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=("olora_hard_only",),
+        orders=("order_2", "order_3"),
+        variants=("hard_protection_main_completion_v1",),
+        overrides=_olora_hard_protection_overrides(output_root),
+    ) + _grid(
+        "olora_hard_protection_v1",
+        "standard_cl_olora_hard_protection_nested_ablation_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=OLORA_HARD_NESTED_METHODS,
+        orders=("order_1",),
+        variants=("hard_protection_nested_ablation_v1",),
+        overrides=_olora_hard_protection_overrides(output_root),
+    )
+
+
+def expand_olora_hard_protection_bridge_v1() -> tuple[ExperimentCell, ...]:
+    """Cheap two-task bridge that exercises retraction/projection/WRP."""
+    return _grid(
+        "olora_hard_protection_bridge_v1",
+        "olora_hard_protection_bridge_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=("olora_hard_only",),
+        seeds=(42,),
+        orders=("order_2",),
+        variants=("hard_protection_bridge_v1",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_hard_protection_bridge_v1_20260906",
+            "experiment.max_tasks=2",
+            "experiment.train_sample_cap=64",
+            "experiment.test_sample_cap=32",
+            "experiment.stage_evaluation=false",
+            "method.bsr_effective_weight=0.0",
+            "probe.enabled=false",
+        ),
+    )
+
+
 def expand_sfor_family_trace_v1() -> tuple[ExperimentCell, ...]:
     """Task-1-to-Task-2 mechanism trace for the Projected/SFOR family."""
     return _grid(
@@ -485,6 +545,10 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
             expand_olora_component_ablation_completion_v1()
         ),
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
+        "olora_hard_protection_v1": expand_olora_hard_protection_v1(),
+        "olora_hard_protection_bridge_v1": (
+            expand_olora_hard_protection_bridge_v1()
+        ),
         "sfor_family_trace_v1": expand_sfor_family_trace_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),

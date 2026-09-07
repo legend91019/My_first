@@ -99,14 +99,17 @@ Missing or mixed cells remain errors.
 
 ## Mechanism trace v1 / 机制追踪 v1
 
-新增机制追踪使用 Qwen3-8B、Order-1 和 seeds 42/2026/38。15 个机制 cells
-只执行 DBpedia 与 Amazon，方法为 `projected_lora`、`sfor`、`olora`、
-`olora_wrp_diagnostic` 和 `bod_olora`。另有 6 个完整四任务消融 cells，仅运行
-`projected_lora_wrp` 与 `projected_lora_freeze_b`；Projected LoRA 与 SFOR 的
-AA/LA/BWT/FM 复用已完成的同协议主实验结果。
+当前机制追踪使用 Qwen3-8B、Order-1 和 seeds 42/2026/38。旧的
+`mechanism_trace_v1` 输出保留为历史资产，不得与新版家族图混合。论文可复核的
+家族实验分别是：O-LoRA family（`olora`、`olora_hard_only`、
+`olora_effective_only`、`bod_olora`）和 Projected/SFOR family
+（`projected_lora`、`projected_lora_wrp`、`projected_lora_freeze_b`、`sfor`）。
+两者都只追踪 DBpedia -> Amazon，并各使用独立的新 namespace；每个家族为 12
+cells。O-LoRA component ablation 的完整四任务批次是独立的 6-cell
+`olora`/`bod_olora` completion，不与机制 trace 混为一个结果表。
 
 每个机制 cell 使用固定 analysis seed 1729，从官方 DBpedia test 分层选择
-512 条只读 probe。Task 1 保存 `mechanism_anchor.safetensors`，Task 2 在 step 0、
+512 条只读 probe；新版家族统一使用 alpha=32、dropout=0.1。Task 1 保存 `mechanism_anchor.safetensors`，Task 2 在 step 0、
 每 10 steps 和 final step 625 记录 `task2_steps.parquet` 与 `layers.parquet`。
 完整词表 KL 只在监督 answer-token positions 上计算，anchor logits 放在 CPU，
 GPU 同时只保留一个 probe batch。历史子空间来自 Task-1 training-feature
@@ -115,6 +118,7 @@ collector，功能损害来自独立 held-out probe。
 ```bash
 PYTHONPATH=src python scripts/audit_mechanism_trace_v1.py \
   --output reports/protocol/mechanism_trace_v1_audit.json
+PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py
 PYTHONPATH=src python scripts/run_projected_ablation_v1.py \
   --method projected_lora_wrp --seed 42
 PYTHONPATH=src python scripts/run_mechanism_trace_v1.py \
@@ -126,8 +130,11 @@ PYTHONPATH=src python scripts/run_mechanism_trace_v1.py \
 Task-2 trace points、有限值、anchor/probe hash、Freeze-B/WRP 行为、标准 CL
 指标和资源记录全部通过后，才可把余下 cells 分配到 GPU 1/2/3。
 
-The mechanism cohort has 15 two-task cells and the missing factorial variants
-add six full-sequence cells, forming one audited 21-cell release. All new
-outputs reject Projected LoRA+BSR. The
-counted gate is Projected+WRP seed 42; expansion requires 64 finite Task-2
-points and matching deployment, protocol, asset, probe, and anchor identities.
+The legacy 15-cell mechanism cohort is archival. The current matched
+Projected/SFOR family is a separate 12-cell two-task release with
+`alpha=32` and `dropout=0.1`; its counted gate is
+`projected_lora_wrp` seed 42. Expansion requires 64 finite Task-2 points and
+matching deployment, protocol, asset, probe, and anchor identities. The
+O-LoRA family and its six-cell full-sequence completion are separate cohorts.
+The previously documented 21-cell release is therefore a historical planning
+label, not a current aggregation target.

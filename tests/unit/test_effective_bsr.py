@@ -323,12 +323,22 @@ def test_olora_hard_only_bundles_legacy_hard_protection_without_effective_loss()
     assert strategy.projects_a is True
 
 
-def test_olora_hard_only_skips_effective_update_loss_path() -> None:
+@pytest.mark.parametrize(
+    "name",
+    (
+        "olora_hard_only",
+        "olora_retraction_only",
+        "olora_retraction_projection",
+    ),
+)
+def test_olora_hard_variants_skip_effective_update_loss_and_diagnostics(
+    name: str,
+) -> None:
     model = _TinyProjectionModel()
-    strategy = create_method(
-        "olora_hard_only", MethodConfig(name="olora_hard_only", rank=1)
-    )
-    strategy.before_task(_context(model, task_index=0))
+    strategy = create_method(name, MethodConfig(name=name, rank=1))
+    first = _context(model, task_index=0)
+    strategy.before_task(first)
+    assert "effective_bsr_loss" not in first.method_data
     context = _context(model, task_index=1)
     context.method_data["effective_bsr_loss"] = {
         "weighted_sum": 0.0,
@@ -342,3 +352,59 @@ def test_olora_hard_only_skips_effective_update_loss_path() -> None:
     expected = strategy.host.augment_loss(loss, context)
     torch.testing.assert_close(result, expected)
     assert context.method_data["effective_bsr_loss"]["count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "project_a"),
+    [
+        ("olora_retraction_only", False),
+        ("olora_retraction_projection", True),
+    ],
+)
+def test_olora_hard_nested_variants_only_enable_declared_components(
+    name: str, project_a: bool
+) -> None:
+    strategy = create_method(name, MethodConfig(name=name, rank=1))
+
+    assert strategy.lambda_eff == pytest.approx(0.0)
+    assert strategy.retract_initialization is True
+    assert strategy.project_a_gradients is project_a
+    assert strategy.applies_wrp is False
+
+
+def test_retraction_only_is_function_preserving_and_does_not_touch_history() -> None:
+    model = _TinyProjectionModel()
+    strategy = create_method(
+        "olora_retraction_only",
+        MethodConfig(name="olora_retraction_only", rank=1),
+    )
+    first = _context(model, task_index=0)
+    strategy.before_task(first)
+    with torch.no_grad():
+        for handle in strategy._handles(first):
+            handle.a.copy_(torch.tensor([[1.0, 2.0]]))
+            handle.b.copy_(torch.tensor([[3.0], [4.0]]))
+    strategy.after_task(first)
+    history = {
+        handle.name: (handle.a.detach().clone(), handle.b.detach().clone())
+        for handle in strategy._handles(first)
+    }
+    values = torch.tensor([[0.25, -0.5]])
+    output_before = model(values).detach().clone()
+
+    second = _context(model, task_index=1)
+    strategy.before_task(second)
+
+    torch.testing.assert_close(model(values), output_before)
+    for handle in strategy._handles(second):
+        span = strategy.block_manager.current(handle.name)
+        core = torch.as_tensor(second.method_data["historical_subspaces"][handle.name].core)
+        torch.testing.assert_close(
+            handle.a[span.start : span.stop].float() @ core,
+            torch.zeros((span.stop - span.start, core.shape[1])),
+            atol=1e-6,
+            rtol=1e-6,
+        )
+        assert torch.count_nonzero(handle.b[:, span.start : span.stop]) == 0
+        torch.testing.assert_close(handle.a[: span.start], history[handle.name][0])
+        torch.testing.assert_close(handle.b[:, : span.start], history[handle.name][1])

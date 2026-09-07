@@ -200,6 +200,91 @@ class SliceRunnerTest(unittest.TestCase):
 
         self.assertEqual(completed, {cell.cell_id})
 
+    def test_deferred_cell_is_resumable_after_all_training_stages(self) -> None:
+        cell = select_cells(
+            "olora_hard_protection_v1",
+            method="olora_hard_only",
+            order="order_2",
+            seed=42,
+        )[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            overrides = cell.command().split()[4:]
+            overrides.append(f"experiment.output_root={root.as_posix()}")
+            expected = asdict(compose_paper_config(overrides))
+            run = root / "trained"
+            for index, task in enumerate(expected["benchmark"]["tasks"]):
+                stage = run / "stages" / f"stage_{index + 1:02d}"
+                stage.mkdir(parents=True)
+                (stage / "stage.json").write_text(
+                    json.dumps({"stage_index": index, "task": task["name"]})
+                )
+                (stage / "training_state.pt").write_bytes(b"checkpoint")
+            checksums = {
+                path.relative_to(run).as_posix(): hashlib.sha256(
+                    path.read_bytes()
+                ).hexdigest()
+                for path in run.glob("stages/*/training_state.pt")
+            }
+            (run / "checksums.json").write_text(json.dumps(checksums))
+            (run / "manifest.json").write_text(
+                json.dumps(
+                    {"status": "trained", "config_hash": config_hash(expected)}
+                )
+            )
+            (run / "resolved_config.yaml").write_text(json.dumps(expected))
+
+            completed = completed_cell_ids(
+                root, (cell,), output_root=root
+            )
+
+        self.assertEqual(completed, {cell.cell_id})
+
+    def test_deferred_trained_cell_requires_checkpoint_checksums(self) -> None:
+        cell = select_cells(
+            "olora_hard_protection_v1",
+            method="olora_hard_only",
+            order="order_2",
+            seed=42,
+        )[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            overrides = cell.command().split()[4:]
+            overrides.append(f"experiment.output_root={root.as_posix()}")
+            expected = asdict(compose_paper_config(overrides))
+            run = root / "trained"
+            for index, task in enumerate(expected["benchmark"]["tasks"]):
+                stage = run / "stages" / f"stage_{index + 1:02d}"
+                stage.mkdir(parents=True)
+                (stage / "stage.json").write_text(
+                    json.dumps({"stage_index": index, "task": task["name"]})
+                )
+                (stage / "training_state.pt").write_bytes(b"checkpoint")
+            (run / "manifest.json").write_text(
+                json.dumps(
+                    {"status": "trained", "config_hash": config_hash(expected)}
+                )
+            )
+            (run / "resolved_config.yaml").write_text(json.dumps(expected))
+
+            without_checksums = completed_cell_ids(
+                root, (cell,), output_root=root
+            )
+            (run / "checksums.json").write_text(
+                json.dumps(
+                    {
+                        path.relative_to(run).as_posix(): "0" * 64
+                        for path in run.glob("stages/*/training_state.pt")
+                    }
+                )
+            )
+            with_wrong_checksums = completed_cell_ids(
+                root, (cell,), output_root=root
+            )
+
+        self.assertEqual(without_checksums, set())
+        self.assertEqual(with_wrong_checksums, set())
+
     def test_build_command_replaces_python_executable(self) -> None:
         cells = select_cells(
             "main",

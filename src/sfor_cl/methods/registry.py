@@ -85,6 +85,22 @@ METHODS: dict[str, Callable[[], object]] = {
         project_a_gradients=True,
         retract_initialization=True,
     ),
+    "olora_retraction_only": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(),
+        "task_block",
+        lambda_eff=0.0,
+        apply_wrp=False,
+        project_a_gradients=False,
+        retract_initialization=True,
+    ),
+    "olora_retraction_projection": lambda: EffectiveUpdateBsrStrategy(
+        OLoraStrategy(),
+        "task_block",
+        lambda_eff=0.0,
+        apply_wrp=False,
+        project_a_gradients=True,
+        retract_initialization=True,
+    ),
     "olora_effective_only": lambda: EffectiveUpdateBsrStrategy(
         OLoraStrategy(),
         "task_block",
@@ -158,7 +174,11 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 max_k=config.max_k,
                 wide_max_k=getattr(config, "bsr_wide_max_k", 64),
             )
-        if name == "olora_hard_only":
+        if name in {
+            "olora_hard_only",
+            "olora_retraction_only",
+            "olora_retraction_projection",
+        }:
             return EffectiveUpdateBsrStrategy(
                 OLoraStrategy(
                     weight=config.orthogonality_weight,
@@ -170,8 +190,8 @@ def create_method(name: str, config: Any | None = None, *, seed: int = 42) -> An
                 k_min=config.k_min,
                 max_k=config.max_k,
                 wide_max_k=getattr(config, "bsr_wide_max_k", 64),
-                apply_wrp=True,
-                project_a_gradients=True,
+                apply_wrp=name == "olora_hard_only",
+                project_a_gradients=name != "olora_retraction_only",
                 retract_initialization=True,
             )
         if name in {"olora_effective_only", "olora_bsr_clean"}:

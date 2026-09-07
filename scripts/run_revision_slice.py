@@ -59,6 +59,8 @@ def prepare_execution_cells(
         "olora_component_family_trace_completion_v1",
         "olora_component_ablation_completion_v1",
         "olora_component_ablation_v1",
+        "olora_hard_protection_v1",
+        "olora_hard_protection_bridge_v1",
         "sfor_family_trace_v1",
         "rank_ablation_v1",
         "qwen3_scaling_v1",
