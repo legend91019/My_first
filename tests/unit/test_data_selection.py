@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from sfor_cl.config.presets import compose_paper_config
@@ -65,7 +66,8 @@ class DataSelectionTest(unittest.TestCase):
             loaded.append(Path(path))
             return _Rows()
 
-        with patch("datasets.load_from_disk", side_effect=load):
+        fake_datasets = SimpleNamespace(load_from_disk=load)
+        with patch.dict("sys.modules", {"datasets": fake_datasets}):
             _load_splits(config, object())
 
         self.assertTrue(loaded)

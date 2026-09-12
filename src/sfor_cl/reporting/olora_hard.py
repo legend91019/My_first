@@ -56,12 +56,11 @@ def aggregate_olora_hard_protection(
 ) -> dict[str, Any]:
     expected_cells = expand_olora_hard_protection_v1()
     expected_axes = {
-        (cell.cell_id, cell.method, cell.order, cell.seed, cell.variant)
+        (cell.method, cell.order, cell.seed, cell.variant)
         for cell in expected_cells
     }
     actual_axes = {
         (
-            row.get("cell_id"),
             row.get("method"),
             row.get("order"),
             row.get("seed"),

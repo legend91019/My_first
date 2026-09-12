@@ -1,5 +1,7 @@
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -99,6 +101,29 @@ def test_bridge_manifest_is_one_resumable_training_cell() -> None:
     assert config["experiment"]["max_tasks"] == 2
     assert config["experiment"]["train_sample_cap"] == 64
     assert config["experiment"]["test_sample_cap"] == 32
+
+
+def test_bridge_dry_run_does_not_require_private_deployment_record(
+    tmp_path: Path,
+) -> None:
+    process = subprocess.run(
+        [
+            sys.executable,
+            "scripts/run_olora_hard_protection_v1.py",
+            "--phase",
+            "bridge",
+            "--deployment-record",
+            str(tmp_path / "missing_DEPLOYMENT.json"),
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert process.returncode == 0, process.stderr
+    assert "selected_cells=1" in process.stdout
+    assert "olora_hard_protection_bridge_v1" in process.stdout
 
 
 def test_filtered_launch_keeps_the_full_cohort_manifest() -> None:

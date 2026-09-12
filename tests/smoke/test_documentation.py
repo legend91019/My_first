@@ -6,6 +6,7 @@ from pathlib import Path
 class DocumentationSmokeTest(unittest.TestCase):
     PUBLIC_DOCUMENTS = (
         Path("README.md"),
+        Path("README_zh-CN.md"),
         Path("model/README.md"),
         Path("data/README.md"),
         Path("plotting/README.md"),
@@ -33,6 +34,71 @@ class DocumentationSmokeTest(unittest.TestCase):
         self.assertIn("model/download.py", readme)
         self.assertIn("experiment=paper/all", readme)
         self.assertIn("--verify-only", readme)
+
+    def test_release_readmes_and_guardrails_are_publish_ready(self) -> None:
+        english = Path("README.md").read_text(encoding="utf-8")
+        chinese_path = Path("README_zh-CN.md")
+        self.assertTrue(chinese_path.is_file())
+        chinese = chinese_path.read_text(encoding="utf-8")
+
+        required_english = (
+            "[中文说明](README_zh-CN.md)",
+            "Qwen3-8B",
+            "Bilinear Optimization Divergence",
+            "Semi-Frozen Orthogonal Routing",
+            "hard protection",
+            "Hugging Face token",
+            "Quick start",
+            "Full experiment grid",
+            "Metric definitions",
+            "Expected outputs",
+            "Troubleshooting",
+            "Do not commit",
+            "O-LoRA hard-protection audit",
+        )
+        required_chinese = (
+            "中文说明",
+            "Qwen3-8B",
+            "双线性优化偏离",
+            "半冻结正交路由",
+            "hard protection",
+            "Hugging Face token",
+            "快速开始",
+            "完整实验网格",
+            "指标定义",
+            "预期输出",
+            "故障排查",
+            "不要提交",
+            "O-LoRA hard-protection 审计",
+        )
+        for token in required_english:
+            with self.subTest(readme="english", token=token):
+                self.assertIn(token, english)
+        for token in required_chinese:
+            with self.subTest(readme="chinese", token=token):
+                self.assertIn(token, chinese)
+
+        for path in (Path("CONTRIBUTING.md"), Path("SECURITY.md")):
+            with self.subTest(path=path):
+                self.assertTrue(path.is_file())
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("anonymous", text.lower())
+                self.assertIn("token", text.lower())
+
+        ignore = Path(".gitignore").read_text(encoding="utf-8")
+        for pattern in (
+            ".pytest-*/",
+            ".test-tmp*/",
+            ".deploy/",
+            "*.tar",
+            "*.tar.gz",
+            "*.zip",
+            ".env",
+            "predictions/",
+            "checkpoints/",
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, ignore)
 
     def test_runtime_does_not_reference_historical_directories(self) -> None:
         roots = (Path("src"), Path("configs"), Path("scripts"), Path("plotting"))

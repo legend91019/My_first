@@ -52,7 +52,9 @@ def completed_cell_ids(
         for cell in cells:
             overrides = cell.command().split()[4:]
             if output_root is not None:
-                overrides.append(
+                overrides = _replace_override(
+                    overrides,
+                    "experiment.output_root",
                     f"experiment.output_root={output_root.as_posix()}"
                 )
             expected[cell.cell_id] = asdict(compose_paper_config(overrides))
@@ -155,10 +157,10 @@ def _has_complete_artifacts(
         )
         if not all(path.is_file() for path in required_trace):
             return False
-    if variant in {"rank_ablation_v1", "qwen3_scaling_v1"}:
-        if not (run_root / "probes" / "steps.parquet").is_file():
-            return False
-    return True
+    return not (
+        variant in {"rank_ablation_v1", "qwen3_scaling_v1"}
+        and not (run_root / "probes" / "steps.parquet").is_file()
+    )
 
 
 def build_command(
@@ -169,8 +171,30 @@ def build_command(
     original = cell.command().split()
     command = [python_executable, *original[1:]]
     if output_root is not None:
-        command.append(f"experiment.output_root={output_root.as_posix()}")
+        command = _replace_override(
+            command,
+            "experiment.output_root",
+            f"experiment.output_root={output_root.as_posix()}",
+        )
     return command
+
+
+def _replace_override(
+    arguments: Iterable[str], key: str, replacement: str
+) -> list[str]:
+    prefix = f"{key}="
+    replaced = False
+    result: list[str] = []
+    for argument in arguments:
+        if argument.startswith(prefix):
+            if not replaced:
+                result.append(replacement)
+                replaced = True
+            continue
+        result.append(argument)
+    if not replaced:
+        result.append(replacement)
+    return result
 
 
 def run_cells(

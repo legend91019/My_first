@@ -1,7 +1,9 @@
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
+from scripts.run_revision_slice import prepare_execution_cells
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.runtime.revision_experiments import (
     MECHANISM_TRACE_METHODS,
@@ -10,15 +12,16 @@ from sfor_cl.runtime.revision_experiments import (
     PROJECTED_ABLATION_NEW_METHODS,
     PROJECTED_ABLATION_REUSE_METHODS,
     expand_mechanism_trace_v1,
-    expand_olora_component_ablation_completion_v1,
-    expand_olora_component_family_trace_completion_v1,
-    expand_olora_component_ablation_v1,
-    expand_olora_component_trace_v1,
     expand_olora_ablation_v1,
     expand_olora_ablation_v2,
+    expand_olora_component_ablation_completion_v1,
+    expand_olora_component_ablation_v1,
+    expand_olora_component_family_trace_completion_v1,
+    expand_olora_component_trace_v1,
     expand_projected_ablation_v1,
     expand_sfor_family_trace_v1,
 )
+from sfor_cl.training.runner import detach_mechanism_feature_hooks
 
 
 def test_olora_component_trace_v1_is_a_two_method_two_task_cohort() -> None:
@@ -48,7 +51,10 @@ def test_olora_component_ablation_v1_is_a_two_method_full_sequence_cohort() -> N
     assert {cell.variant for cell in cells} == {"olora_component_ablation_v1"}
     assert all("experiment.max_tasks=2" not in cell.overrides for cell in cells)
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
-    assert all("olora_component_ablation_v1_20260825" in cell.command() for cell in cells)
+    assert all(
+        "olora_component_ablation_v1_20260825" in cell.command()
+        for cell in cells
+    )
 
 
 def test_olora_component_family_completion_is_six_cell_isolated_trace() -> None:
@@ -106,9 +112,6 @@ def test_olora_component_ablation_completion_is_six_cell_full_sequence() -> None
         for cell in cells
     )
     assert len({cell.cell_id for cell in cells}) == 6
-from scripts.run_revision_slice import prepare_execution_cells
-from sfor_cl.runtime.validation_selection import load_deployment_identity
-from sfor_cl.training.runner import detach_mechanism_feature_hooks
 
 
 def test_mechanism_feature_hooks_are_detached_before_task1_evaluation() -> None:
@@ -187,7 +190,7 @@ def test_sfor_family_trace_v1_is_exactly_twelve_new_cells() -> None:
     assert all("method.alpha=32" in cell.overrides for cell in cells)
     assert all("method.dropout=0.1" in cell.overrides for cell in cells)
     assert all(
-        "/diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828" in cell.command()
+        "sfor_family_trace_v1_20260828" in cell.command()
         for cell in cells
     )
 
@@ -198,16 +201,17 @@ def test_sfor_family_trace_v1_uses_mechanism_completion_artifacts() -> None:
 
 
 def test_sfor_family_trace_v1_has_a_tracked_yaml_contract_and_runner() -> None:
-    from pathlib import Path
-
     root = Path(__file__).parents[2]
     config = root / "configs/experiment/revision/sfor_family_trace_v1.yaml"
     runner = root / "scripts/run_sfor_family_trace_v1.py"
     assert config.is_file()
     assert runner.is_file()
     text = config.read_text(encoding="utf-8")
-    assert "methods: [projected_lora, projected_lora_wrp, projected_lora_freeze_b, sfor]" in text
-    assert "output_root: /diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828" in text
+    assert (
+        "methods: [projected_lora, projected_lora_wrp, projected_lora_freeze_b, sfor]"
+        in text
+    )
+    assert "output_root: runs/revision/sfor_family_trace_v1_20260828" in text
 
 
 def test_sfor_family_cells_compose_to_the_recorded_v3_protocol() -> None:
@@ -226,6 +230,8 @@ def test_sfor_family_cells_compose_to_the_recorded_v3_protocol() -> None:
         assert config.probe.analysis_seed == 1729
         assert config.probe.batch_size == 2
         assert config.probe.trace_task_index == 1
+
+
 def test_new_paper_cohorts_never_schedule_projected_bsr() -> None:
     methods = {
         cell.method
@@ -317,4 +323,7 @@ def test_olora_ablation_v2_has_two_six_cell_methods_and_new_root() -> None:
     assert {cell.method for cell in cells} == {"olora_wrp_only", "olora_bsr_no_wrp"}
     assert {cell.seed for cell in cells} == {38, 42, 2026}
     assert {cell.variant for cell in cells} == {"olora_ablation_v2"}
-    assert all("/diskd/znsoft/sfor_runs/olora_ablation_v3_20260821" in cell.command() for cell in cells)
+    assert all(
+        "olora_ablation_v3_20260821" in cell.command()
+        for cell in cells
+    )

@@ -46,8 +46,39 @@ def _read_config(path: Path) -> dict[str, Any]:
     return payload
 
 
+def _cell_contract(cell: Any) -> dict[str, Any]:
+    return {
+        "cell_id": cell.cell_id,
+        "model": cell.model,
+        "benchmark": cell.benchmark,
+        "method": cell.method,
+        "order": cell.order,
+        "seed": cell.seed,
+        "variant": cell.variant,
+    }
+
+
+def _manifest_contract(cell: dict[str, Any]) -> dict[str, Any]:
+    resolved = cell.get("resolved_config")
+    if not isinstance(resolved, dict):
+        raise ValueError("cell manifest entry lacks resolved_config")
+    experiment = resolved.get("experiment", {})
+    model = resolved.get("model", {})
+    benchmark = resolved.get("benchmark", {})
+    method = resolved.get("method", {})
+    return {
+        "cell_id": str(cell.get("cell_id")),
+        "model": model.get("alias"),
+        "benchmark": benchmark.get("name"),
+        "method": cell.get("method", method.get("name")),
+        "order": cell.get("order", benchmark.get("order")),
+        "seed": cell.get("seed", resolved.get("seed")),
+        "variant": experiment.get("variant"),
+    }
+
+
 def _load_cell_manifest(
-    path: Path | None, recipe: str, expected_ids: set[str]
+    path: Path | None, recipe: str, expected_contracts: dict[str, dict[str, Any]]
 ) -> tuple[dict[str, dict[str, Any]], str]:
     if path is None:
         raise ValueError("definitive cell manifest is required")
@@ -56,7 +87,7 @@ def _load_cell_manifest(
     if (
         payload.get("schema_version") != 1
         or payload.get("recipe") != recipe
-        or payload.get("cell_count") != len(expected_ids)
+        or payload.get("cell_count") != len(expected_contracts)
         or not isinstance(cells, list)
     ):
         raise ValueError("cell manifest header differs from the expected cohort")
@@ -65,11 +96,35 @@ def _load_cell_manifest(
     ).hexdigest()
     if payload.get("cells_sha256") != digest:
         raise ValueError("cell manifest digest differs")
-    by_id = {
-        str(cell.get("cell_id")): cell for cell in cells if isinstance(cell, dict)
+    by_id = {str(cell.get("cell_id")): cell for cell in cells if isinstance(cell, dict)}
+    if len(by_id) != len(cells):
+        raise ValueError("cell manifest contains duplicate or invalid cell IDs")
+    expected_axes = {
+        (
+            contract["model"],
+            contract["benchmark"],
+            contract["method"],
+            contract["order"],
+            contract["seed"],
+            contract["variant"],
+        )
+        for contract in expected_contracts.values()
     }
-    if len(by_id) != len(cells) or set(by_id) != expected_ids:
-        raise ValueError("cell manifest does not contain the exact cohort")
+    actual_axes = set()
+    for cell in by_id.values():
+        contract = _manifest_contract(cell)
+        actual_axes.add(
+            (
+                contract["model"],
+                contract["benchmark"],
+                contract["method"],
+                contract["order"],
+                contract["seed"],
+                contract["variant"],
+            )
+        )
+    if actual_axes != expected_axes:
+        raise ValueError("cell manifest does not contain the exact cohort axes")
     return by_id, digest
 
 
@@ -84,26 +139,41 @@ def _trace_errors(run: Path, config: dict[str, Any]) -> list[str]:
         run / "probes" / "layers.parquet",
         run / "probes" / "probe_manifest.json",
     )
-    errors.extend(f"missing artifact: {path.relative_to(run)}" for path in required if not path.is_file())
+    errors.extend(
+        f"missing artifact: {path.relative_to(run)}"
+        for path in required
+        if not path.is_file()
+    )
     trace_path = run / "probes" / "task2_steps.parquet"
     if not trace_path.is_file():
         return errors
     try:
         import pandas as pd
+
         trace = pd.read_parquet(trace_path)
         missing = sorted(TRACE_COLUMNS - set(trace.columns))
         if missing:
             errors.append(f"trace missing columns: {missing}")
         expected_steps = list(range(0, 621, 10)) + [625]
-        if len(trace) != 64 or trace["local_step"].astype(int).tolist() != expected_steps:
+        trace_steps = trace["local_step"].astype(int).tolist()
+        if len(trace) != 64 or trace_steps != expected_steps:
             errors.append("trace must contain exactly 64 ordered points")
         numeric_columns = sorted(
             TRACE_COLUMNS
             - {"method", "seed", "stage", "local_step", "probe_manifest_hash"}
         )
-        if numeric_columns and not trace[numeric_columns].apply(
-            lambda column: column.map(lambda value: value == value and value not in (float("inf"), float("-inf"))).all()
-        ).all():
+        if (
+            numeric_columns
+            and not trace[numeric_columns]
+            .apply(
+                lambda column: column.map(
+                    lambda value: (
+                        value == value and value not in (float("inf"), float("-inf"))
+                    )
+                ).all()
+            )
+            .all()
+        ):
             errors.append("trace contains non-finite metrics")
     except Exception as exc:
         errors.append(f"trace unreadable: {exc}")
@@ -114,7 +184,7 @@ def audit_bundle(
     runs_root: Path, recipe: str, *, cell_manifest: Path | None = None
 ) -> dict[str, Any]:
     expected_cells = expand_revision_recipe(recipe)
-    expected_by_id = {cell.cell_id: cell for cell in expected_cells}
+    expected_contracts = {cell.cell_id: _cell_contract(cell) for cell in expected_cells}
     report: dict[str, Any] = {
         "recipe": recipe,
         "expected_cells": len(expected_cells),
@@ -127,9 +197,12 @@ def audit_bundle(
     if recipe == "olora_hard_protection_v1":
         try:
             cohort, digest = _load_cell_manifest(
-                cell_manifest, recipe, set(expected_by_id)
+                cell_manifest, recipe, expected_contracts
             )
             report["cells_sha256"] = digest
+            expected_contracts = {
+                cell_id: _manifest_contract(cell) for cell_id, cell in cohort.items()
+            }
         except (OSError, ValueError) as exc:
             report["errors"].append(f"cell manifest validation failed: {exc}")
     seen: set[str] = set()
@@ -146,16 +219,33 @@ def audit_bundle(
                 discovered[configured_id] = (manifest_path.parent, manifest, config)
             method = config.get("method", {}).get("name")
             seed = config.get("seed")
-            if isinstance(method, str) and isinstance(seed, int):
-                discovered[f"method-seed:{method}:{seed}"] = (manifest_path.parent, manifest, config)
+            order = config.get("benchmark", {}).get("order")
+            variant = config.get("experiment", {}).get("variant")
+            if (
+                isinstance(method, str)
+                and isinstance(order, str)
+                and isinstance(seed, int)
+                and isinstance(variant, str)
+            ):
+                discovered[f"contract:{method}:{order}:{seed}:{variant}"] = (
+                    manifest_path.parent,
+                    manifest,
+                    config,
+                )
         except (OSError, ValueError, json.JSONDecodeError):
             continue
-    for cell_id, cell in expected_by_id.items():
+    for cell_id, cell in expected_contracts.items():
         discovered_run = discovered.get(cell_id) or discovered.get(
-            f"method-seed:{cell.method}:{cell.seed}"
+            "contract:"
+            f"{cell['method']}:{cell['order']}:{cell['seed']}:{cell['variant']}"
         )
         run = discovered_run[0] if discovered_run else runs_root / cell_id
-        entry: dict[str, Any] = {"cell_id": cell_id, "method": cell.method, "seed": cell.seed, "checkpoint_present": False}
+        entry: dict[str, Any] = {
+            "cell_id": cell_id,
+            "method": cell["method"],
+            "seed": cell["seed"],
+            "checkpoint_present": False,
+        }
         manifest_path = run / "manifest.json"
         config_path = run / "resolved_config.yaml"
         if not manifest_path.is_file() or not config_path.is_file():
@@ -163,22 +253,26 @@ def audit_bundle(
             continue
         seen.add(cell_id)
         try:
-            manifest = discovered_run[1] if discovered_run else _read_config(manifest_path)
+            manifest = (
+                discovered_run[1] if discovered_run else _read_config(manifest_path)
+            )
             config = discovered_run[2] if discovered_run else _read_config(config_path)
             entry["status"] = manifest.get("status")
             entry["checkpoint_present"] = any(run.glob("**/training_state.pt"))
             if manifest.get("status") != "complete":
                 report["errors"].append(f"{cell_id}: status is not complete")
-            if config.get("method", {}).get("name") != cell.method:
+            if config.get("method", {}).get("name") != cell["method"]:
                 report["errors"].append(f"{cell_id}: method metadata mismatch")
-            if config.get("seed") != cell.seed:
+            if config.get("seed") != cell["seed"]:
                 report["errors"].append(f"{cell_id}: seed metadata mismatch")
             if manifest.get("config_hash") != config_hash(config):
                 report["errors"].append(f"{cell_id}: manifest/config hash mismatch")
             if cohort is not None:
                 contract = cohort[cell_id]
                 if run.name != contract.get("run_id"):
-                    report["errors"].append(f"{cell_id}: run ID differs from cell manifest")
+                    report["errors"].append(
+                        f"{cell_id}: run ID differs from cell manifest"
+                    )
                 if config_hash(config) != contract.get("config_hash"):
                     report["errors"].append(
                         f"{cell_id}: config hash differs from cell manifest"
@@ -188,13 +282,13 @@ def audit_bundle(
                         f"{cell_id}: resolved config differs from cell manifest"
                     )
             expected_contract = {
-                "model": cell.model,
-                "benchmark": cell.benchmark,
-                "order": cell.order,
-                "method": cell.method,
-                "seed": cell.seed,
-                "variant": cell.variant,
-                "max_tasks": 2 if "trace" in cell.variant else None,
+                "model": cell["model"],
+                "benchmark": cell["benchmark"],
+                "order": cell["order"],
+                "method": cell["method"],
+                "seed": cell["seed"],
+                "variant": cell["variant"],
+                "max_tasks": 2 if "trace" in str(cell["variant"]) else None,
             }
             actual_contract = {
                 "model": config.get("model", {}).get("alias"),
@@ -206,20 +300,25 @@ def audit_bundle(
                 "max_tasks": config.get("experiment", {}).get("max_tasks"),
             }
             for key, expected_value in expected_contract.items():
-                if expected_value is not None and actual_contract.get(key) != expected_value:
+                actual_value = actual_contract.get(key)
+                if expected_value is not None and actual_value != expected_value:
                     report["errors"].append(f"{cell_id}: {key} contract mismatch")
-            if config.get("method", {}).get("alpha") != 32 or config.get("method", {}).get("dropout") != 0.1:
+            method_config = config.get("method", {})
+            if method_config.get("alpha") != 32 or method_config.get("dropout") != 0.1:
                 report["errors"].append(f"{cell_id}: method alpha/dropout mismatch")
             for relative in ("metrics/summary.json", "metrics/task_score_matrix.csv"):
                 if not (run / relative).is_file():
                     report["errors"].append(f"{cell_id}: missing artifact: {relative}")
             if not (run / "checksums.json").is_file():
                 report["errors"].append(f"{cell_id}: missing artifact: checksums.json")
-            report["errors"].extend(f"{cell_id}: {error}" for error in _trace_errors(run, config))
+            report["errors"].extend(
+                f"{cell_id}: {error}" for error in _trace_errors(run, config)
+            )
         except Exception as exc:
             report["errors"].append(f"{cell_id}: audit error: {exc}")
         report["cells"].append(entry)
-    report["unexpected_run_count"] = max(0, len(list(runs_root.glob("*/manifest.json"))) - len(seen))
+    manifest_count = len(list(runs_root.glob("*/manifest.json")))
+    report["unexpected_run_count"] = max(0, manifest_count - len(seen))
     report["complete"] = not report["missing_cells"] and not report["errors"]
     if report["complete"] and recipe == "olora_hard_protection_v1":
         try:
@@ -239,9 +338,7 @@ def main() -> int:
     parser.add_argument("--cell-manifest", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    report = audit_bundle(
-        args.runs_root, args.recipe, cell_manifest=args.cell_manifest
-    )
+    report = audit_bundle(args.runs_root, args.recipe, cell_manifest=args.cell_manifest)
     args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if report["complete"] else 2

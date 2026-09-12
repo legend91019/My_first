@@ -318,6 +318,30 @@ class SliceRunnerTest(unittest.TestCase):
 
         self.assertIn("experiment.output_root=/tmp/custom-runs", command)
 
+    def test_build_command_replaces_existing_output_root(self) -> None:
+        cells = select_cells(
+            "olora_hard_protection_v1",
+            method="olora_hard_only",
+            order="order_2",
+            seed=42,
+        )
+
+        command = build_command(
+            cells[0],
+            "/opt/env/bin/python",
+            output_root=Path("/tmp/release-runs"),
+        )
+
+        output_root_overrides = [
+            argument
+            for argument in command
+            if argument.startswith("experiment.output_root=")
+        ]
+        self.assertEqual(
+            output_root_overrides,
+            ["experiment.output_root=/tmp/release-runs"],
+        )
+
     def test_main_execution_requires_a_selection_lock(self) -> None:
         cells = select_cells(
             "main",
@@ -433,9 +457,8 @@ class SliceRunnerTest(unittest.TestCase):
                     json.dumps({"stage_index": index, "task": task["name"]})
                 )
                 (stage / "training_state.pt").write_bytes(b"checkpoint")
-            (valid / "stages" / "stage_01" / "mechanism_anchor.safetensors").write_bytes(
-                b"anchor"
-            )
+            anchor = valid / "stages" / "stage_01" / "mechanism_anchor.safetensors"
+            anchor.write_bytes(b"anchor")
             (valid / "probes").mkdir()
             for name in (
                 "task2_steps.parquet",
@@ -470,19 +493,32 @@ class SliceRunnerTest(unittest.TestCase):
                     (valid / "metrics" / "task_score_matrix.csv").write_text("score")
                     (valid / "metrics" / "summary.json").write_text("{}")
                     task_count = 2 if recipe.endswith("trace_v1") else 4
-                    for index, task in enumerate(expected["benchmark"]["tasks"][:task_count]):
+                    tasks = expected["benchmark"]["tasks"][:task_count]
+                    for index, task in enumerate(tasks):
                         stage = valid / "stages" / f"stage_{index + 1:02d}"
                         stage.mkdir(parents=True)
                         (stage / "stage.json").write_text(
                             json.dumps({"stage_index": index, "task": task["name"]})
                         )
                         (stage / "training_state.pt").write_bytes(b"checkpoint")
-                    (valid / "stages" / "stage_01" / "mechanism_anchor.safetensors").write_bytes(b"anchor")
+                    anchor = (
+                        valid
+                        / "stages"
+                        / "stage_01"
+                        / "mechanism_anchor.safetensors"
+                    )
+                    anchor.write_bytes(b"anchor")
                     (valid / "probes").mkdir()
-                    for name in ("task2_steps.parquet", "layers.parquet", "probe_manifest.json"):
+                    for name in (
+                        "task2_steps.parquet",
+                        "layers.parquet",
+                        "probe_manifest.json",
+                    ):
                         (valid / "probes" / name).write_bytes(b"trace")
                     (valid / "manifest.json").write_text(
-                        json.dumps({"status": "complete", "config_hash": config_hash(expected)})
+                        json.dumps(
+                            {"status": "complete", "config_hash": config_hash(expected)}
+                        )
                     )
                     (valid / "resolved_config.yaml").write_text(json.dumps(expected))
                     completed = completed_cell_ids(root, (cell,), output_root=root)

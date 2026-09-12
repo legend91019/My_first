@@ -24,12 +24,12 @@ RECIPES = {
     "formal": "olora_hard_protection_v1",
 }
 DEFAULT_RUNS = {
-    "bridge": Path("/diskd/znsoft/sfor_runs/olora_hard_protection_bridge_v1_20260906"),
-    "formal": Path("/diskd/znsoft/sfor_runs/olora_hard_protection_v1_20260906"),
+    "bridge": Path("runs/revision/olora_hard_protection_bridge_v1_20260906"),
+    "formal": Path("runs/revision/olora_hard_protection_v1_20260906"),
 }
 DEFAULT_LOGS = {
-    "bridge": Path("/diskd/znsoft/sfor_logs/olora_hard_protection_bridge_v1_20260906"),
-    "formal": Path("/diskd/znsoft/sfor_logs/olora_hard_protection_v1_20260906"),
+    "bridge": Path("logs/revision/olora_hard_protection_bridge_v1_20260906"),
+    "formal": Path("logs/revision/olora_hard_protection_v1_20260906"),
 }
 
 
@@ -158,6 +158,18 @@ def main() -> int:
     args = _parser().parse_args()
     runs_root = args.runs_root or DEFAULT_RUNS[args.phase]
     logs_root = args.logs_root or DEFAULT_LOGS[args.phase]
+    if args.action == "train" and not args.execute and args.manifest_output is None:
+        cells = select_cells(
+            RECIPES[args.phase],
+            method=args.method,
+            order=args.order,
+            seed=args.seed,
+        )
+        print(f"selected_cells={len(cells)}")
+        for cell in cells:
+            print(" ".join(build_command(cell, args.python_executable, runs_root)))
+        return 0
+
     identity = load_deployment_identity(args.deployment_record)
     cells, manifest = prepare_launch(
         args.phase,
