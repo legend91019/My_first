@@ -100,6 +100,27 @@ class DocumentationSmokeTest(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 self.assertIn(pattern, ignore)
 
+    def test_readmes_match_the_machine_verified_paper_release(self) -> None:
+        english = Path("README.md").read_text(encoding="utf-8")
+        chinese = Path("README_zh-CN.md").read_text(encoding="utf-8")
+        for text in (english, chinese):
+            for token in (
+                "verify_paper_release.py",
+                "official_cl_benchmark_v3",
+                "run_mmlu_hard_protection_v1.py",
+                "second_backbone_order1_v2",
+                "quantization: none",
+                "38, 42, 2026",
+            ):
+                self.assertIn(token, text)
+            self.assertNotIn("--recipe second_backbone_order1_v1", text)
+            self.assertNotIn("loaded in 4-bit", text)
+            self.assertNotIn("以 4-bit 进行", text)
+            self.assertNotIn("Completed result bundles should be copied", text)
+            self.assertNotIn("完成后的结果 bundle 应", text)
+            self.assertNotIn("/diskd/", text)
+            self.assertNotIn("/root/autodl-tmp", text)
+
     def test_runtime_does_not_reference_historical_directories(self) -> None:
         roots = (Path("src"), Path("configs"), Path("scripts"), Path("plotting"))
         forbidden = ("my_first_research", "我的首次研究", "D:\\Desktop")

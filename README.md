@@ -5,8 +5,8 @@ English entry point. For the aligned Chinese guide, see [中文说明](README_zh
 This repository contains the anonymous reproduction code for the current paper
 draft. It is intended to let another researcher install the environment, prepare
 the official Standard CL assets, run lightweight checks, launch the expensive
-Qwen3-8B experiments, audit external result bundles, and regenerate the tables
-and figures consumed by LaTeX.
+Qwen3-8B experiments, audit locally generated outputs, and regenerate the
+tables and figures consumed by LaTeX.
 
 ## 中文说明
 
@@ -44,10 +44,14 @@ The reproducible paper surface is:
 - DBpedia -> Amazon mechanism traces with `D_eff`, `D_old`, `rho_BOD`, KL, and
   WRP violation diagnostics.
 - Zero-shot MMLU/general-capability evaluation retained by the paper.
+- An approved cross-backbone check on unquantized BF16
+  `mistralai/Mistral-7B-v0.3`: Order-1, the five core methods, and seeds
+  `38`, `42`, `2026` (15 cells).
 
-Rank/scaling sweeps, 15-task experiments, second-backbone runs, and InfLoRA
-experiments may exist as optional or historical code paths. They are not part of
-the current paper reproduction unless a future paper revision reports them.
+Rank/scaling sweeps, 15-task experiments, and InfLoRA experiments may exist as
+optional or historical code paths. They are not part of the current paper
+reproduction unless a future paper revision reports them. The authoritative
+source surface is `configs/reproduction/paper_release.yaml`.
 
 ## Repository Structure
 
@@ -77,7 +81,7 @@ documentation checks, dry-runs, bundle audits, and most unit tests.
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install -e ".[dev,quantization]"
+python -m pip install -e ".[dev]"
 ```
 
 PowerShell:
@@ -86,7 +90,7 @@ PowerShell:
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -U pip
-python -m pip install -e ".[dev,quantization]"
+python -m pip install -e ".[dev]"
 ```
 
 For gated Hugging Face models such as Qwen3, authenticate outside the repository.
@@ -106,6 +110,8 @@ and benchmark assets you need.
 ```bash
 python model/download.py qwen3_8b_base
 python model/verify.py qwen3_8b_base
+python model/download.py mistral_7b_base
+python model/verify.py mistral_7b_base
 python scripts/import_official_cl_benchmark.py --output data/official_cl_benchmark_v1
 python scripts/verify_official_cl_benchmark.py --root data/official_cl_benchmark_v1
 ```
@@ -118,14 +124,17 @@ asset lock behavior and checksum expectations.
 Run the lightweight checks first:
 
 ```bash
+PYTHONPATH=src python scripts/verify_paper_release.py \
+  --manifest configs/reproduction/paper_release.yaml
 PYTHONPATH=src python -m sfor_cl.cli reproduce experiment=paper/all --verify-only
 PYTHONPATH=src python scripts/run_revision_slice.py --recipe main --model qwen3_8b_base --method sfor --order order_1 --seed 42
 PYTHONPATH=src python scripts/run_olora_hard_protection_v1.py --phase bridge
 PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py --method sfor --seed 42
 ```
 
-The first command verifies the preserved `paper/*` map without importing Torch.
-The following commands are dry-runs unless `--execute` is supplied.
+The first command expands and audits every current paper recipe without loading
+Torch, a model, or a dataset. The second verifies the preserved historical
+`paper/*` map. Training commands are dry-runs unless `--execute` is supplied.
 
 ## Full experiment grid
 
@@ -146,8 +155,9 @@ PYTHONPATH=src python scripts/run_revision_slice.py \
 ```
 
 For the paper main table, repeat the command over the reported method set,
-orders `order_1/order_2/order_3`, and seeds `38/42/2026`. Dry-run a method
-slice before launching it:
+orders `order_1/order_2/order_3`, and seeds `38, 42, 2026`. The validation
+selection lock and deployment record are generated locally and remain
+Git-ignored. Dry-run a method slice before launching it:
 
 ```bash
 PYTHONPATH=src python scripts/run_revision_slice.py --recipe main --model qwen3_8b_base --method olora --order order_2
@@ -174,12 +184,39 @@ MMLU/general-capability evaluation:
 PYTHONPATH=src python scripts/run_mmlu_general_ability_v1.py --help
 ```
 
-## Result Reproduction
+The isolated O-LoRA hard-protection MMLU extension uses the same Order-1,
+three-seed protocol and writes resumable local outputs. Its public path
+arguments are portable:
 
-Completed result bundles should be copied in compact form outside Git. A compact
-bundle may omit `training_state.pt`, but it must retain manifests, resolved
-configs, summaries, task matrices, checksums, probe manifests, trace parquet
-files, layer parquet files, predictions, and logs needed for audit.
+```bash
+PYTHONPATH=src python scripts/run_mmlu_hard_protection_v1.py \
+  --runs-root /path/to/final-adapter-runs \
+  --model-root model/weights/qwen3_8b_base \
+  --mmlu-root /path/to/mmlu \
+  --output-root runs/mmlu_hard_protection \
+  --dry-run
+```
+
+The second-backbone comparison is an Order-1, 15-cell grid on the public
+`mistralai/Mistral-7B-v0.3` Base model, exposed as `mistral_7b_base`. Its frozen
+contract is `quantization: none`, BF16, `official_cl_benchmark_v3`, the five
+core methods, Order-1, and seeds `38, 42, 2026`. Except for model identity,
+architecture, and tokenizer, it uses the Qwen3-8B main protocol. Inspect the 15
+commands before execution:
+
+```bash
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe second_backbone_order1_v2 \
+  --model mistral_7b_base
+```
+
+## Local Outputs And Auditing
+
+This repository publishes code, configs, tests, and documentation only. It does
+not ship paper results, predictions, checkpoints, logs, or downloaded datasets.
+Locally generated runs should retain manifests, resolved configs, summaries,
+task matrices, checksums, and any probe files needed for audit, but they must
+remain outside Git.
 
 O-LoRA hard-protection audit:
 
@@ -257,8 +294,8 @@ Mechanism traces additionally include `probes/task2_steps.parquet`,
   targets, order, seed, or training length for a paper cell.
 - Qwen3 access denied: confirm Hugging Face access and cache location outside
   the repository.
-- Audit reports missing cells: copy the compact external bundle again; do not
-  fill missing rows with paper numbers.
+- Audit reports missing cells: rerun or restore the local cell; do not fill
+  missing rows with paper numbers.
 - Aggregate identity mismatch: verify `DEPLOYMENT.json`, model/data locks,
   selection lock, and `resolved_config.yaml` before resuming.
 - MMLU differences: the paper uses final Order-1 checkpoints and zero-shot
@@ -271,8 +308,9 @@ remote-machine names, local absolute user paths, downloaded datasets, model
 weights, checkpoints, prediction dumps, `training_state.pt`, or result archives.
 Use placeholder paths such as `/path/to/...` in docs and issues.
 
-Before publishing, run tests, dry-runs, bundle audits, `git diff --check`, and a
-secret scan over the staged candidate tree.
+Before publishing, run tests, dry-runs, local output audits, `git diff --check`,
+and `scripts/package_committed_source.py`; the packager rejects tracked results,
+downloaded assets, credentials, and private machine paths.
 
 ## Citation And License
 

@@ -6,7 +6,7 @@
 ## 中文说明
 
 本仓库是当前论文草稿的匿名复现代码。目标是让审稿人或研究者从环境安装、数据
-准备、轻量校验、GPU 实验启动，到外部结果 bundle 审计和论文表格/图形汇总，都
+准备、轻量校验、GPU 实验启动，到本地输出审计和论文表格/图形汇总，都
 能按 README 完整复现。仓库不提交 checkpoint、预测文件、模型权重、受限数据、
 token、SSH 信息或本机绝对路径。
 
@@ -40,9 +40,13 @@ block 的 `A` 梯度投影、post-step WRP；历史 block 不更新。
 - DBpedia -> Amazon 机制追踪，包含 `D_eff`、`D_old`、`rho_BOD`、KL、WRP
   violation。
 - 当前论文保留的 zero-shot MMLU/general-capability 实验。
+- 已批准的跨 backbone 检查：unquantized BF16
+  `mistralai/Mistral-7B-v0.3`，Order-1、五个核心方法、seeds
+  `38, 42, 2026`，共 15 个 cell。
 
-rank/scaling、15-task、第二 backbone、InfLoRA 等路径若存在，只能视为
-optional/experimental 或历史代码；除非论文实际报告结果，否则不得声称已复现。
+rank/scaling、15-task、InfLoRA 等路径若存在，只能视为 optional/experimental
+或历史代码；除非论文实际报告结果，否则不得声称已复现。论文公开代码面的唯一
+规范清单是 `configs/reproduction/paper_release.yaml`。
 
 ## 仓库结构
 
@@ -66,7 +70,7 @@ bundle 审计和多数单测。
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install -e ".[dev,quantization]"
+python -m pip install -e ".[dev]"
 ```
 
 PowerShell：
@@ -75,7 +79,7 @@ PowerShell：
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -U pip
-python -m pip install -e ".[dev,quantization]"
+python -m pip install -e ".[dev]"
 ```
 
 Qwen3 等 gated Hugging Face 模型需要在仓库外登录。真实 Hugging Face token
@@ -94,6 +98,8 @@ export HF_HOME=/path/to/hf-cache
 ```bash
 python model/download.py qwen3_8b_base
 python model/verify.py qwen3_8b_base
+python model/download.py mistral_7b_base
+python model/verify.py mistral_7b_base
 python scripts/import_official_cl_benchmark.py --output data/official_cl_benchmark_v1
 python scripts/verify_official_cl_benchmark.py --root data/official_cl_benchmark_v1
 ```
@@ -106,14 +112,17 @@ python scripts/verify_official_cl_benchmark.py --root data/official_cl_benchmark
 先运行轻量校验：
 
 ```bash
+PYTHONPATH=src python scripts/verify_paper_release.py \
+  --manifest configs/reproduction/paper_release.yaml
 PYTHONPATH=src python -m sfor_cl.cli reproduce experiment=paper/all --verify-only
 PYTHONPATH=src python scripts/run_revision_slice.py --recipe main --model qwen3_8b_base --method sfor --order order_1 --seed 42
 PYTHONPATH=src python scripts/run_olora_hard_protection_v1.py --phase bridge
 PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py --method sfor --seed 42
 ```
 
-第一条命令校验保留的 `paper/*` 映射，不导入 Torch。后续命令默认 dry-run；只有
-显式加 `--execute` 才启动训练。
+第一条命令展开并审计当前论文的全部 recipe，不加载 Torch、模型或数据；第二条
+校验保留的历史 `paper/*` 映射。训练命令默认 dry-run；只有显式加 `--execute`
+才启动训练。
 
 ## 完整实验网格
 
@@ -132,8 +141,9 @@ PYTHONPATH=src python scripts/run_revision_slice.py \
   --execute
 ```
 
-主表复现时，对报告的方法集合、三个 order、三个 seed 重复该命令。启动前可先
-dry-run 某个方法 slice：
+主表复现时，对报告的方法集合、三个 order、seeds `38, 42, 2026` 重复该命令。
+validation selection lock 与 deployment record 在本地生成并由 Git 忽略。启动前
+可先 dry-run 某个方法 slice：
 
 ```bash
 PYTHONPATH=src python scripts/run_revision_slice.py --recipe main --model qwen3_8b_base --method olora --order order_2
@@ -160,12 +170,35 @@ MMLU/general-capability：
 PYTHONPATH=src python scripts/run_mmlu_general_ability_v1.py --help
 ```
 
-## 结果复现
+独立的 O-LoRA hard-protection MMLU 扩展沿用 Order-1 和三个 seed，结果写入可断点
+续跑的本地目录；公开参数不包含机器专用路径：
 
-完成后的结果 bundle 应以 compact 形式放在 Git 外部。compact bundle 可以省略
-`training_state.pt`，但必须保留 manifest、resolved config、summary、task
-matrix、checksums、probe manifest、trace parquet、layer parquet、predictions 和
-logs。
+```bash
+PYTHONPATH=src python scripts/run_mmlu_hard_protection_v1.py \
+  --runs-root /path/to/final-adapter-runs \
+  --model-root model/weights/qwen3_8b_base \
+  --mmlu-root /path/to/mmlu \
+  --output-root runs/mmlu_hard_protection \
+  --dry-run
+```
+
+第二模型对比使用公开的 `mistralai/Mistral-7B-v0.3` Base，别名为
+`mistral_7b_base`。冻结协议为 `quantization: none`、BF16、
+`official_cl_benchmark_v3`、五个核心方法、Order-1、seeds `38, 42, 2026`。
+除模型身份、架构和 tokenizer 外，其余设置与 Qwen3-8B 主实验一致。启动前先检查
+15 个命令：
+
+```bash
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe second_backbone_order1_v2 \
+  --model mistral_7b_base
+```
+
+## 本地输出与审计
+
+本仓库只发布代码、配置、测试和文档，不附带论文结果、预测、checkpoint、日志或
+下载数据。本地运行应保留审计所需的 manifest、resolved config、summary、task
+matrix、checksums 与 probe 文件，但这些内容不能进入 Git。
 
 O-LoRA hard-protection 审计：
 
@@ -237,8 +270,7 @@ runs/<run_id>/
 - CUDA OOM：先减少并发；不要为论文 cell 改 rank、alpha、target、order、seed
   或训练长度。
 - Qwen3 access denied：确认 Hugging Face 权限和仓库外缓存位置。
-- 审计显示 missing cells：重新同步外部 compact bundle；不要用论文数字填补缺失
-  行。
+- 审计显示 missing cells：重新运行或恢复本地 cell；不要用论文数字填补缺失行。
 - aggregate identity mismatch：检查 `DEPLOYMENT.json`、model/data locks、
   selection lock 与 `resolved_config.yaml`。
 - MMLU 差异：论文使用 Order-1 最终 checkpoint，zero-shot 评估，不在 MMLU 上
@@ -250,8 +282,9 @@ runs/<run_id>/
 对路径、下载数据、模型权重、checkpoint、预测 dump、`training_state.pt` 或结果
 压缩包。文档和 issue 中只使用 `/path/to/...` 这类占位路径。
 
-发布前必须运行测试、dry-run、bundle audit、`git diff --check`，并对待提交树做
-secrets/privacy scan。
+发布前必须运行测试、dry-run、本地输出审计、`git diff --check` 和
+`scripts/package_committed_source.py`；打包器会拒绝被跟踪的结果、下载资产、
+credential 与私有机器路径。
 
 ## 引用与许可
 
