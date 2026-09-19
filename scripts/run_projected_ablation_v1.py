@@ -18,12 +18,12 @@ def main() -> int:
     parser.add_argument(
         "--runs-root",
         type=Path,
-        default=Path("/diskd/znsoft/sfor_runs/projected_ablation_v1_20260819"),
+        default=Path("runs/projected_ablation_v1"),
     )
     parser.add_argument(
         "--logs-root",
         type=Path,
-        default=Path("/diskd/znsoft/sfor_logs/projected_ablation_v1_20260819"),
+        default=Path("logs/projected_ablation_v1"),
     )
     parser.add_argument(
         "--deployment-record", type=Path, default=Path("DEPLOYMENT.json")

@@ -20,5 +20,3 @@ tau: 0.93
 k_min: 4
 max_k: 20
 stage_evaluation: false
-output_root: /diskd/znsoft/sfor_runs/olora_hard_protection_v1_20260906
-

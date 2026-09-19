@@ -6,5 +6,4 @@ reused_methods: [projected_lora, sfor]
 orders: [order_1]
 seeds: [42, 2026, 38]
 variant: projected_ablation_v1
-output_root: /diskd/znsoft/sfor_runs/projected_ablation_v1_20260819
 paper_excluded_methods: [bod_projected_lora, projected_lora_bsr]

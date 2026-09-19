@@ -6,7 +6,6 @@ orders: [order_1]
 seeds: [42, 2026, 38]
 max_tasks: 2
 variant: olora_component_trace_v1
-output_root: /diskd/znsoft/sfor_runs/olora_component_family_trace_completion_v1_20260827
 method_overrides:
   alpha: 32
   dropout: 0.1

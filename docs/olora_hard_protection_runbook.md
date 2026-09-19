@@ -29,8 +29,8 @@ Set deployment-specific paths without editing the recipe:
 ```bash
 export OLORA_PROJECT=/path/to/committed/deployment
 export OLORA_PYTHON=/path/to/conda/env/bin/python
-export OLORA_RUNS=/diskd/znsoft/sfor_runs
-export OLORA_LOGS=/diskd/znsoft/sfor_logs
+export OLORA_RUNS=/path/to/local/runs
+export OLORA_LOGS=/path/to/local/logs
 cd "$OLORA_PROJECT"
 ```
 

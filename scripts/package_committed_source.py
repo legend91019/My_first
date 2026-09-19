@@ -2,14 +2,43 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import subprocess
 import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-PRESERVED_RUNTIME_ROOTS = frozenset(
-    {"data", "model", "runs", "logs", "failed_runs"}
+FORBIDDEN_RELEASE_PARTS = frozenset(
+    {
+        "artifacts",
+        "runs",
+        "reports",
+        "predictions",
+        "checkpoints",
+        "logs",
+        "failed_runs",
+        "weights",
+    }
+)
+FORBIDDEN_SUFFIXES = frozenset(
+    {".pt", ".bin", ".safetensors", ".ckpt", ".tar", ".gz", ".tgz", ".zip"}
+)
+CONTENT_SCAN_ALLOWLIST = (
+    "docs/superpowers/plans/",
+    "docs/superpowers/specs/",
+    "tests/smoke/test_release_hygiene.py",
+    "tests/unit/test_committed_deployment.py",
+)
+CONTENT_PATTERNS = (
+    ("private key", re.compile(r"-----BEGIN(?: [A-Z]+)? PRIVATE KEY-----")),
+    ("Hugging Face token", re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}")),
+    (
+        "private Windows absolute path",
+        re.compile(r"(?i)(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:Users|Desktop)[\\/]"),
+    ),
+    ("AutoDL private root", re.compile(r"/root/" + r"autodl-tmp(?:/|\b)")),
+    ("private disk root", re.compile(r"/diskd/" + r"znsoft(?:/|\b)")),
 )
 
 
@@ -30,6 +59,39 @@ def _git_text(repo: Path, *args: str) -> str:
     return _git(repo, *args).decode("ascii").strip()
 
 
+def _forbidden_path_reason(path: str) -> str | None:
+    parts = Path(path).parts
+    forbidden_parts = sorted(set(parts) & FORBIDDEN_RELEASE_PARTS)
+    if forbidden_parts:
+        return f"forbidden result/runtime path component {forbidden_parts[0]!r}"
+    if Path(path).suffix.lower() in FORBIDDEN_SUFFIXES:
+        return f"forbidden binary/archive suffix {Path(path).suffix.lower()!r}"
+    if (
+        path.startswith("data/official_cl_benchmark_v1/")
+        and path.endswith(".json")
+    ):
+        return "generated official benchmark JSON"
+    return None
+
+
+def _forbidden_content_reason(path: str, content: bytes) -> str | None:
+    if any(path.startswith(prefix) for prefix in CONTENT_SCAN_ALLOWLIST):
+        return None
+    if b"\0" in content:
+        return None
+    text = content.decode("utf-8", errors="replace")
+    for label, pattern in CONTENT_PATTERNS:
+        if pattern.search(text):
+            return label
+    return None
+
+
+def _validate_release_blob(path: str, content: bytes) -> None:
+    reason = _forbidden_path_reason(path) or _forbidden_content_reason(path, content)
+    if reason is not None:
+        raise ValueError(f"forbidden tracked file {path}: {reason}")
+
+
 def _committed_files(
     repo: Path, commit: str
 ) -> tuple[str, str, tuple[dict[str, Any], ...]]:
@@ -43,11 +105,10 @@ def _committed_files(
         header, raw_path = record.split(b"\t", 1)
         mode, object_type, object_id = header.decode("ascii").split(" ")
         path = raw_path.decode("utf-8")
-        if path.split("/", 1)[0] in PRESERVED_RUNTIME_ROOTS:
-            continue
         if object_type != "blob" or mode in {"120000", "160000"}:
             raise ValueError(f"unsupported tracked entry {mode} {object_type} {path}")
         content = _git(repo, "cat-file", "blob", object_id)
+        _validate_release_blob(path, content)
         files.append(
             {
                 "path": path,

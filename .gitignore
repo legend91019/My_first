@@ -26,10 +26,16 @@ data/prepared/
 data/lock.json
 runs/
 reports/
+artifacts/
+failed_runs/
+docs/audits/
 tmp/
 logs/
 predictions/
 checkpoints/
+scripts/*autodl*.sh
+data/official_cl_benchmark_v1/**/*.json
+data/official_cl_benchmark_v1/manifest.json
 *.ckpt
 *.safetensors
 *.pt

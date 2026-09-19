@@ -33,13 +33,17 @@ def _fixture_repository(root: Path) -> tuple[Path, str]:
     (repo / "data/manifest.yaml").write_text("tracked-data\n", encoding="utf-8")
     (repo / "model").mkdir()
     (repo / "model/manifest.yaml").write_text("tracked-model\n", encoding="utf-8")
+    (repo / "data/download.py").write_text("print('data')\n", encoding="utf-8")
+    (repo / "model/download.py").write_text("print('model')\n", encoding="utf-8")
     _git(
         repo,
         "add",
         "src/app.py",
         "README.md",
         "data/manifest.yaml",
+        "data/download.py",
         "model/manifest.yaml",
+        "model/download.py",
     )
     _git(repo, "commit", "-m", "fixture")
     commit = _git(repo, "rev-parse", "HEAD")
@@ -94,6 +98,10 @@ def test_package_uses_exact_committed_blobs_and_excludes_runtime_assets(
     assert metadata["deployment_timestamp"] == "2026-08-03T00:00:00Z"
     assert [entry["path"] for entry in metadata["tracked_files"]] == [
         "README.md",
+        "data/download.py",
+        "data/manifest.yaml",
+        "model/download.py",
+        "model/manifest.yaml",
         "src/app.py",
     ]
     with tarfile.open(archive, "r") as stream:
@@ -101,11 +109,14 @@ def test_package_uses_exact_committed_blobs_and_excludes_runtime_assets(
         source = stream.extractfile("src/app.py")
         assert source is not None
         assert source.read() == b"print('committed')\n"
-    assert names == ["README.md", "src/app.py"]
-    assert not any(
-        name.split("/", 1)[0] in {"data", "model", "runs", "logs", "failed_runs"}
-        for name in names
-    )
+    assert names == [
+        "README.md",
+        "data/download.py",
+        "data/manifest.yaml",
+        "model/download.py",
+        "model/manifest.yaml",
+        "src/app.py",
+    ]
 
 
 def test_package_is_deterministic_for_one_commit(tmp_path: Path) -> None:
@@ -119,3 +130,62 @@ def test_package_is_deterministic_for_one_commit(tmp_path: Path) -> None:
     assert first_result.returncode == 0, first_result.stderr
     assert second_result.returncode == 0, second_result.stderr
     assert first.read_bytes() == second.read_bytes()
+
+
+def test_package_rejects_generated_official_benchmark_json(tmp_path: Path) -> None:
+    repo, _ = _fixture_repository(tmp_path)
+    generated = repo / "data/official_cl_benchmark_v1/dbpedia/train.json"
+    generated.parent.mkdir(parents=True)
+    generated.write_text("[]\n", encoding="utf-8")
+    _git(repo, "add", generated.relative_to(repo).as_posix())
+    _git(repo, "commit", "-m", "generated benchmark")
+
+    result = _package(
+        repo,
+        "HEAD",
+        tmp_path / "source.tar",
+        tmp_path / "DEPLOYMENT.json",
+    )
+
+    assert result.returncode != 0
+    assert "data/official_cl_benchmark_v1/dbpedia/train.json" in result.stderr
+
+
+def test_package_rejects_tracked_result_directory(tmp_path: Path) -> None:
+    repo, _ = _fixture_repository(tmp_path)
+    result_file = repo / "artifacts/metrics.json"
+    result_file.parent.mkdir()
+    result_file.write_text("{}\n", encoding="utf-8")
+    _git(repo, "add", result_file.relative_to(repo).as_posix())
+    _git(repo, "commit", "-m", "tracked result")
+
+    result = _package(
+        repo,
+        "HEAD",
+        tmp_path / "source.tar",
+        tmp_path / "DEPLOYMENT.json",
+    )
+
+    assert result.returncode != 0
+    assert "artifacts/metrics.json" in result.stderr
+
+
+def test_package_rejects_machine_paths_and_credentials(tmp_path: Path) -> None:
+    repo, _ = _fixture_repository(tmp_path)
+    leaked = repo / "src/leaked.txt"
+    leaked.write_text(
+        "hf_12345678901234567890\n/root/autodl-tmp/run\nC:\\Users\\name\\run\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", leaked.relative_to(repo).as_posix())
+    _git(repo, "commit", "-m", "leaked host config")
+
+    result = _package(
+        repo,
+        "HEAD",
+        tmp_path / "source.tar",
+        tmp_path / "DEPLOYMENT.json",
+    )
+
+    assert result.returncode != 0
+    assert "src/leaked.txt" in result.stderr

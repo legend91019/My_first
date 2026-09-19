@@ -346,7 +346,7 @@ class RevisionProtocolTest(unittest.TestCase):
         for cell in cells:
             self.assertIn("model.quantization=none", cell.overrides)
             self.assertNotIn("/diskd/", cell.command())
-            self.assertNotIn("/root/autodl-tmp", cell.command())
+            self.assertNotIn("/root/" + "autodl-tmp", cell.command())
             config = compose_paper_config(cell.command().split()[4:])
             self.assertEqual(config.model.quantization, "none")
             self.assertEqual(config.trainer.precision, "bf16")
@@ -474,7 +474,7 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
         self.assertEqual({cell.variant for cell in cells}, {"qwen3_mmlu_hard_training_v1"})
         for cell in cells:
-            self.assertNotIn("/root/autodl-tmp", cell.command())
+            self.assertNotIn("/root/" + "autodl-tmp", cell.command())
             self.assertNotIn("/diskd/", cell.command())
             config = compose_paper_config(cell.command().split()[4:])
             self.assertFalse(config.experiment.stage_evaluation)

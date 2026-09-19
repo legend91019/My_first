@@ -97,7 +97,7 @@ For a completed bundle, run the structural audit before aggregation:
 
 ```bash
 PYTHONPATH=src python scripts/audit_experiment_bundle.py \
-  --runs-root /diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828 \
+  --runs-root /path/to/local/runs/sfor_family_trace_v1 \
   --recipe sfor_family_trace_v1 \
   --output sfor_family_trace_audit.json
 ```
@@ -105,7 +105,7 @@ PYTHONPATH=src python scripts/audit_experiment_bundle.py \
 Mechanism plots consume raw `task2_steps.parquet` and `layers.parquet` files
 directly. These evidence files are intentionally external to this source
 checkout (for example, the synchronized Windows package may be under
-`D:/Desktop/Research/my_first/数据/mechanism_trace_task2`); pass the actual
+the local mechanism-trace export directory); pass the actual
 local or server paths explicitly. The plotting command validates all 12 cells, the 64-point step grid,
 the shared `probe_manifest_hash`, and rejects legacy methods:
 

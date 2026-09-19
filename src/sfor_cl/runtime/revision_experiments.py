@@ -195,7 +195,6 @@ def expand_mechanism_trace_v1() -> tuple[ExperimentCell, ...]:
         variants=("mechanism_trace_v1",),
         overrides=(
             "experiment.max_tasks=2",
-            "experiment.output_root=/diskd/znsoft/sfor_runs/mechanism_trace_v1_20260819",
             "probe.every_optimizer_steps=10",
             "probe.anchor_samples=512",
             "probe.logit_anchor_samples=512",
@@ -216,7 +215,6 @@ def expand_projected_ablation_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("projected_ablation_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/projected_ablation_v1_20260819",
             "probe.every_optimizer_steps=10",
             "probe.anchor_samples=512",
             "probe.logit_anchor_samples=512",
@@ -237,7 +235,6 @@ def expand_olora_ablation_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("olora_ablation_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_ablation_v1_20260820",
             "probe.every_optimizer_steps=10",
             "probe.anchor_samples=512",
             "probe.logit_anchor_samples=512",
@@ -257,9 +254,7 @@ def expand_olora_ablation_v2() -> tuple[ExperimentCell, ...]:
         methods=OLORA_ABLATION_V2_METHODS,
         orders=("order_1",),
         variants=("olora_ablation_v2",),
-        overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_ablation_v3_20260821",
-        ),
+        overrides=(),
     )
 
 
@@ -274,15 +269,12 @@ def expand_olora_bsr_clean_v1() -> tuple[ExperimentCell, ...]:
         seeds=(42,),
         orders=FAITHFUL_MAIN_ORDERS,
         variants=("olora_bsr_clean_v1",),
-        overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_bsr_clean_v1_20260824",
-        ),
+        overrides=(),
     )
 
 
-def _olora_component_probe_overrides(output_root: str) -> tuple[str, ...]:
+def _olora_component_probe_overrides() -> tuple[str, ...]:
     return (
-        f"experiment.output_root={output_root}",
         "probe.every_optimizer_steps=10",
         "probe.anchor_samples=512",
         "probe.logit_anchor_samples=512",
@@ -304,9 +296,7 @@ def expand_olora_component_trace_v1() -> tuple[ExperimentCell, ...]:
         variants=("olora_component_trace_v1",),
         overrides=(
             "experiment.max_tasks=2",
-            *_olora_component_probe_overrides(
-                "/diskd/znsoft/sfor_runs/olora_component_trace_v1_20260825"
-            ),
+            *_olora_component_probe_overrides(),
         ),
     )
 
@@ -325,9 +315,7 @@ def expand_olora_component_family_trace_completion_v1() -> tuple[ExperimentCell,
             "experiment.max_tasks=2",
             "method.alpha=32",
             "method.dropout=0.1",
-            *_olora_component_probe_overrides(
-                "/diskd/znsoft/sfor_runs/olora_component_family_trace_completion_v1_20260827"
-            ),
+            *_olora_component_probe_overrides(),
         ),
     )
 
@@ -345,9 +333,7 @@ def expand_olora_component_ablation_completion_v1() -> tuple[ExperimentCell, ...
         overrides=(
             "method.alpha=32",
             "method.dropout=0.1",
-            *_olora_component_probe_overrides(
-                "/diskd/znsoft/sfor_runs/olora_component_ablation_completion_v1_20260827"
-            ),
+            *_olora_component_probe_overrides(),
         ),
     )
 
@@ -362,19 +348,12 @@ def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
         methods=OLORA_COMPONENT_METHODS,
         orders=("order_1",),
         variants=("olora_component_ablation_v1",),
-        overrides=_olora_component_probe_overrides(
-            "/diskd/znsoft/sfor_runs/olora_component_ablation_v1_20260825"
-        ),
+        overrides=_olora_component_probe_overrides(),
     )
 
 
-def _olora_hard_protection_overrides(
-    output_root: str | None = None,
-) -> tuple[str, ...]:
-    output_override = (
-        (f"experiment.output_root={output_root}",) if output_root is not None else ()
-    )
-    return output_override + (
+def _olora_hard_protection_overrides() -> tuple[str, ...]:
+    return (
         "experiment.stage_evaluation=false",
         "method.bsr_effective_weight=0.0",
         "probe.enabled=false",
@@ -383,7 +362,6 @@ def _olora_hard_protection_overrides(
 
 def expand_olora_hard_protection_v1() -> tuple[ExperimentCell, ...]:
     """Order-2/3 hard completion plus the Order-1 nested hard ablation."""
-    output_root = "/diskd/znsoft/sfor_runs/olora_hard_protection_v1_20260906"
     return _grid(
         "olora_hard_protection_v1",
         "standard_cl_olora_hard_protection_main_completion_v1",
@@ -392,7 +370,7 @@ def expand_olora_hard_protection_v1() -> tuple[ExperimentCell, ...]:
         methods=("olora_hard_only",),
         orders=("order_2", "order_3"),
         variants=("hard_protection_main_completion_v1",),
-        overrides=_olora_hard_protection_overrides(output_root),
+        overrides=_olora_hard_protection_overrides(),
     ) + _grid(
         "olora_hard_protection_v1",
         "standard_cl_olora_hard_protection_nested_ablation_v1",
@@ -401,7 +379,7 @@ def expand_olora_hard_protection_v1() -> tuple[ExperimentCell, ...]:
         methods=OLORA_HARD_NESTED_METHODS,
         orders=("order_1",),
         variants=("hard_protection_nested_ablation_v1",),
-        overrides=_olora_hard_protection_overrides(output_root),
+        overrides=_olora_hard_protection_overrides(),
     )
 
 
@@ -431,7 +409,6 @@ def expand_olora_hard_protection_bridge_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_2",),
         variants=("hard_protection_bridge_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/olora_hard_protection_bridge_v1_20260906",
             "experiment.max_tasks=2",
             "experiment.train_sample_cap=64",
             "experiment.test_sample_cap=32",
@@ -456,9 +433,7 @@ def expand_sfor_family_trace_v1() -> tuple[ExperimentCell, ...]:
             "experiment.max_tasks=2",
             "method.alpha=32",
             "method.dropout=0.1",
-            *_olora_component_probe_overrides(
-                "/diskd/znsoft/sfor_runs/sfor_family_trace_v1_20260828"
-            ),
+            *_olora_component_probe_overrides(),
         ),
     )
 
@@ -475,7 +450,6 @@ def expand_rank_ablation_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("rank_ablation_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/rank_ablation_v1",
             "probe.every_optimizer_steps=50",
             "probe.anchor_samples=256",
             "probe.logit_anchor_samples=256",
@@ -519,7 +493,6 @@ def expand_qwen3_scaling_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("qwen3_scaling_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/qwen3_scaling_v1",
             "probe.every_optimizer_steps=50",
             "probe.anchor_samples=256",
             "probe.logit_anchor_samples=256",
@@ -539,7 +512,6 @@ def expand_second_backbone_order1_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("second_backbone_order1_v1",),
         overrides=(
-            "experiment.output_root=/diskd/znsoft/sfor_runs/second_backbone_order1_v1",
             "experiment.stage_evaluation=false",
             "model.quantization=4bit",
             "method.bsr_effective_weight=0.0",
