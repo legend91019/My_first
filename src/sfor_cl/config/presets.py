@@ -31,6 +31,7 @@ MODEL_ALIASES = frozenset(
         "qwen3_14b_base",
         "qwen3_32b_base",
         "llama2_7b_hf",
+        "mistral_7b_base",
         "qwen2_5_1_5b",
         "qwen2_5_3b_instruct",
         "qwen2_5_32b",

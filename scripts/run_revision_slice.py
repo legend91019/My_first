@@ -61,9 +61,12 @@ def prepare_execution_cells(
         "olora_component_ablation_v1",
         "olora_hard_protection_v1",
         "olora_hard_protection_bridge_v1",
+        "qwen3_mmlu_hard_training_v1",
         "sfor_family_trace_v1",
         "rank_ablation_v1",
         "qwen3_scaling_v1",
+        "second_backbone_order1_v1",
+        "second_backbone_order1_v2",
     }
     if normalized not in {
         "main",

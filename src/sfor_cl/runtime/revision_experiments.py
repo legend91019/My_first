@@ -42,6 +42,13 @@ RANK_ABLATION_METHODS = (
     "bod_olora",
 )
 SCALING_ABLATION_METHODS = RANK_ABLATION_METHODS
+SECOND_BACKBONE_METHODS = (
+    "seq_lora",
+    "olora",
+    "olora_hard_only",
+    "projected_lora",
+    "sfor",
+)
 FAITHFUL_MAIN_MODELS = ("qwen3_4b_base", "qwen3_8b_base")
 FAITHFUL_MAIN_ORDERS = ("order_1", "order_2", "order_3")
 FAITHFUL_MAIN_BENCHMARK = "official_cl_benchmark_v3"
@@ -361,9 +368,13 @@ def expand_olora_component_ablation_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
-def _olora_hard_protection_overrides(output_root: str) -> tuple[str, ...]:
-    return (
-        f"experiment.output_root={output_root}",
+def _olora_hard_protection_overrides(
+    output_root: str | None = None,
+) -> tuple[str, ...]:
+    output_override = (
+        (f"experiment.output_root={output_root}",) if output_root is not None else ()
+    )
+    return output_override + (
         "experiment.stage_evaluation=false",
         "method.bsr_effective_weight=0.0",
         "probe.enabled=false",
@@ -391,6 +402,20 @@ def expand_olora_hard_protection_v1() -> tuple[ExperimentCell, ...]:
         orders=("order_1",),
         variants=("hard_protection_nested_ablation_v1",),
         overrides=_olora_hard_protection_overrides(output_root),
+    )
+
+
+def expand_qwen3_mmlu_hard_training_v1() -> tuple[ExperimentCell, ...]:
+    """Train the three final adapters used by the isolated MMLU evaluation."""
+    return _grid(
+        "qwen3_mmlu_hard_training_v1",
+        "qwen3_mmlu_hard_training_v1",
+        models=("qwen3_8b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=("olora_hard_only",),
+        orders=("order_1",),
+        variants=("qwen3_mmlu_hard_training_v1",),
+        overrides=_olora_hard_protection_overrides(),
     )
 
 
@@ -503,6 +528,62 @@ def expand_qwen3_scaling_v1() -> tuple[ExperimentCell, ...]:
     )
 
 
+def expand_second_backbone_order1_v1() -> tuple[ExperimentCell, ...]:
+    """Legacy 4-bit Mistral comparison; retained for historical results only."""
+    return _grid(
+        "second_backbone_order1_v1",
+        "standard_cl_second_backbone_order1_v1",
+        models=("mistral_7b_base",),
+        benchmarks=("standard_cl_4",),
+        methods=SECOND_BACKBONE_METHODS,
+        orders=("order_1",),
+        variants=("second_backbone_order1_v1",),
+        overrides=(
+            "experiment.output_root=/diskd/znsoft/sfor_runs/second_backbone_order1_v1",
+            "experiment.stage_evaluation=false",
+            "model.quantization=4bit",
+            "method.bsr_effective_weight=0.0",
+            "method.alpha=32",
+            "method.dropout=0.1",
+            "trainer.scheduler=constant",
+            "trainer.max_input_length=512",
+            "evaluation.max_new_tokens=50",
+            "probe.enabled=false",
+        ),
+    )
+
+
+def expand_second_backbone_order1_v2() -> tuple[ExperimentCell, ...]:
+    """Frozen 15-cell unquantized Mistral comparison."""
+    return _grid(
+        "second_backbone_order1_v2",
+        "mistral_unquantized_official_order1_v2",
+        models=("mistral_7b_base",),
+        benchmarks=(FAITHFUL_MAIN_BENCHMARK,),
+        methods=SECOND_BACKBONE_METHODS,
+        orders=("order_1",),
+        variants=("mistral_unquantized_official_order1_v2",),
+        overrides=(
+            "model.quantization=none",
+            "experiment.stage_evaluation=true",
+            "method.alpha=32",
+            "method.dropout=0.1",
+            "trainer.precision=bf16",
+            "trainer.epochs=1",
+            "trainer.micro_batch_size=1",
+            "trainer.gradient_accumulation_steps=8",
+            "trainer.learning_rate=0.0001",
+            "trainer.weight_decay=0.0",
+            "trainer.scheduler=constant",
+            "trainer.max_input_length=512",
+            "evaluation.max_new_tokens=50",
+            "evaluation.batch_size=4",
+            "evaluation.decoding=free_greedy",
+            "probe.enabled=false",
+        ),
+    )
+
+
 def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
     return {
         "pilot": _grid(
@@ -546,12 +627,15 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         ),
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
         "olora_hard_protection_v1": expand_olora_hard_protection_v1(),
+        "qwen3_mmlu_hard_training_v1": expand_qwen3_mmlu_hard_training_v1(),
         "olora_hard_protection_bridge_v1": (
             expand_olora_hard_protection_bridge_v1()
         ),
         "sfor_family_trace_v1": expand_sfor_family_trace_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
+        "second_backbone_order1_v1": expand_second_backbone_order1_v1(),
+        "second_backbone_order1_v2": expand_second_backbone_order1_v2(),
         "fixed_total_rank": (
             _grid(
                 "fixed_total_rank",

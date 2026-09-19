@@ -437,6 +437,27 @@ class SliceRunnerTest(unittest.TestCase):
             selected[0].overrides,
         )
 
+    def test_second_backbone_v2_execution_records_the_current_deployment(self) -> None:
+        cells = select_cells(
+            "second_backbone_order1_v2",
+            model="mistral_7b_base",
+            method="sfor",
+            seed=42,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            selected = prepare_execution_cells(
+                "second_backbone_order1_v2",
+                cells,
+                root / "unused.json",
+                _deployment_record(root),
+            )
+
+        self.assertIn(
+            'experiment.deployment_commit="' + "1" * 40 + '"',
+            selected[0].overrides,
+        )
+
     def test_two_task_mechanism_cell_is_complete_with_trace_artifacts(self) -> None:
         cell = select_cells(
             "mechanism_trace_v1", method="projected_lora", seed=42

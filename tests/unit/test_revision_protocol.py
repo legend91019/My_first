@@ -332,6 +332,38 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(counts["inc_lora"], 18)
         self.assertEqual(counts["mature_sfor"], 18)
 
+    def test_second_backbone_v2_is_the_frozen_unquantized_official_contract(self) -> None:
+        from sfor_cl.runtime.revision_experiments import expand_revision_recipe
+
+        cells = expand_revision_recipe("second_backbone_order1_v2")
+        self.assertEqual(len(cells), 15)
+        self.assertEqual({cell.model for cell in cells}, {"mistral_7b_base"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
+        self.assertEqual({cell.order for cell in cells}, {"order_1"})
+        self.assertEqual({cell.seed for cell in cells}, {38, 42, 2026})
+        for cell in cells:
+            self.assertIn("model.quantization=none", cell.overrides)
+            self.assertNotIn("/diskd/", cell.command())
+            self.assertNotIn("/root/autodl-tmp", cell.command())
+            config = compose_paper_config(cell.command().split()[4:])
+            self.assertEqual(config.model.quantization, "none")
+            self.assertEqual(config.trainer.precision, "bf16")
+            self.assertEqual(config.benchmark.prompt_template, "olora_literal_v1")
+            self.assertEqual(config.evaluation.decoding, "free_greedy")
+            self.assertEqual(config.experiment.stage_evaluation, True)
+            self.assertEqual(cell.namespace, "revision")
+            self.assertEqual(
+                cell.variant, "mistral_unquantized_official_order1_v2"
+            )
+            self.assertEqual(
+                cell.artifacts, ("mistral_unquantized_official_order1_v2",)
+            )
+            self.assertEqual(
+                [task.name for task in config.benchmark.tasks],
+                ["dbpedia", "amazon", "yahoo", "agnews"],
+            )
     def test_clean_olora_bsr_extension_is_one_seed_six_cell_cohort(self) -> None:
         cells = expand_revision_recipe("olora_bsr_clean_v1")
         self.assertEqual(len(cells), 6)
@@ -429,6 +461,32 @@ class RevisionProtocolTest(unittest.TestCase):
             self.assertEqual(config.method.target_modules, ("q_proj", "v_proj"))
             self.assertEqual(config.trainer.precision, "bf16")
             self.assertEqual(config.trainer.scheduler, "constant")
+
+    def test_qwen3_mmlu_hard_training_is_exactly_three_deferred_order1_cells(self) -> None:
+        cells = expand_revision_recipe("qwen3_mmlu_hard_training_v1")
+
+        self.assertEqual(len(cells), 3)
+        self.assertEqual(len({cell.cell_id for cell in cells}), 3)
+        self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
+        self.assertEqual({cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"})
+        self.assertEqual({cell.method for cell in cells}, {"olora_hard_only"})
+        self.assertEqual({cell.order for cell in cells}, {"order_1"})
+        self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
+        self.assertEqual({cell.variant for cell in cells}, {"qwen3_mmlu_hard_training_v1"})
+        for cell in cells:
+            self.assertNotIn("/root/autodl-tmp", cell.command())
+            self.assertNotIn("/diskd/", cell.command())
+            config = compose_paper_config(cell.command().split()[4:])
+            self.assertFalse(config.experiment.stage_evaluation)
+            self.assertFalse(config.probe.enabled)
+            self.assertEqual(config.method.bsr_effective_weight, 0.0)
+            self.assertEqual(config.method.rank, 8)
+            self.assertEqual(config.method.alpha, 32)
+            self.assertEqual(config.method.dropout, 0.1)
+            self.assertEqual(config.method.target_modules, ("q_proj", "v_proj"))
+            self.assertEqual(config.trainer.precision, "bf16")
+            self.assertEqual(config.trainer.scheduler, "constant")
+        self.assertEqual(len(expand_revision_recipe("main")), 270)
 
     def test_olora_hard_protection_bridge_is_small_and_exercises_task_two(self) -> None:
         cells = expand_revision_recipe("olora_hard_protection_bridge_v1")
