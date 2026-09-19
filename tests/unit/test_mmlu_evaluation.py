@@ -1,4 +1,3 @@
-import math
 import csv
 
 import pytest
@@ -44,8 +43,9 @@ def test_choice_logprob_selects_letter_with_highest_sum():
 def test_mmlu_summary_reports_mean_std_and_delta():
     result = summarize_mmlu_scores((0.8, 0.6, 0.7), base_score=0.75)
     assert result["mean"] == pytest.approx(0.7)
-    assert result["std"] == pytest.approx(math.sqrt(0.02 / 3.0))
+    assert result["std"] == pytest.approx(0.1)
     assert result["delta_vs_base"] == pytest.approx(-0.05)
+    assert result["relative_delta_vs_base"] == pytest.approx(-1.0 / 15.0)
 
 
 def test_load_mmlu_test_examples_requires_all_official_subjects(tmp_path):

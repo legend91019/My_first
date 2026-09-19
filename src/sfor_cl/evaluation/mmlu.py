@@ -124,19 +124,27 @@ def choose_by_conditional_logprob(
 
 
 def summarize_mmlu_scores(scores: Sequence[float], base_score: float) -> dict[str, float]:
-    """Return population mean/std and delta against the fixed Base reference."""
+    """Return sample mean/std and absolute/relative deltas against Base."""
 
     values = tuple(float(value) for value in scores)
-    if not values or not all(value == value and abs(value) != float("inf") for value in values):
-        raise ValueError("MMLU scores must be finite and non-empty")
+    if len(values) < 2 or not all(
+        value == value and abs(value) != float("inf") for value in values
+    ):
+        raise ValueError(
+            "MMLU scores must be finite, non-empty, and contain at least two values"
+        )
     if base_score != base_score or abs(float(base_score)) == float("inf"):
         raise ValueError("Base MMLU score must be finite")
+    if base_score == 0.0:
+        raise ValueError("Base MMLU score must be non-zero for relative delta")
     mean = sum(values) / len(values)
-    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    delta = mean - float(base_score)
     return {
         "mean": mean,
         "std": sqrt(variance),
-        "delta_vs_base": mean - float(base_score),
+        "delta_vs_base": delta,
+        "relative_delta_vs_base": delta / float(base_score),
     }
 
 
