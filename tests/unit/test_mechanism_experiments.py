@@ -24,6 +24,16 @@ from sfor_cl.runtime.revision_experiments import (
 from sfor_cl.training.runner import detach_mechanism_feature_hooks
 
 
+def _assert_portable_output_root(cells: tuple) -> None:
+    assert all(
+        not any(
+            override.startswith("experiment.output_root=")
+            for override in cell.overrides
+        )
+        for cell in cells
+    )
+
+
 def test_olora_component_trace_v1_is_a_two_method_two_task_cohort() -> None:
     cells = expand_olora_component_trace_v1()
 
@@ -36,7 +46,7 @@ def test_olora_component_trace_v1_is_a_two_method_two_task_cohort() -> None:
     assert {cell.variant for cell in cells} == {"olora_component_trace_v1"}
     assert all("experiment.max_tasks=2" in cell.overrides for cell in cells)
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
-    assert all("olora_component_trace_v1_20260825" in cell.command() for cell in cells)
+    _assert_portable_output_root(cells)
 
 
 def test_olora_component_ablation_v1_is_a_two_method_full_sequence_cohort() -> None:
@@ -51,10 +61,7 @@ def test_olora_component_ablation_v1_is_a_two_method_full_sequence_cohort() -> N
     assert {cell.variant for cell in cells} == {"olora_component_ablation_v1"}
     assert all("experiment.max_tasks=2" not in cell.overrides for cell in cells)
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
-    assert all(
-        "olora_component_ablation_v1_20260825" in cell.command()
-        for cell in cells
-    )
+    _assert_portable_output_root(cells)
 
 
 def test_olora_component_family_completion_is_six_cell_isolated_trace() -> None:
@@ -78,10 +85,7 @@ def test_olora_component_family_completion_is_six_cell_isolated_trace() -> None:
     assert all("method.alpha=32" in cell.overrides for cell in cells)
     assert all("method.dropout=0.1" in cell.overrides for cell in cells)
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
-    assert all(
-        "olora_component_family_trace_completion_v1_20260827" in cell.command()
-        for cell in cells
-    )
+    _assert_portable_output_root(cells)
     assert len({cell.cell_id for cell in cells}) == 6
 
 
@@ -107,10 +111,7 @@ def test_olora_component_ablation_completion_is_six_cell_full_sequence() -> None
     assert all("method.alpha=32" in cell.overrides for cell in cells)
     assert all("method.dropout=0.1" in cell.overrides for cell in cells)
     assert all("probe.every_optimizer_steps=10" in cell.overrides for cell in cells)
-    assert all(
-        "olora_component_ablation_completion_v1_20260827" in cell.command()
-        for cell in cells
-    )
+    _assert_portable_output_root(cells)
     assert len({cell.cell_id for cell in cells}) == 6
 
 
@@ -189,10 +190,7 @@ def test_sfor_family_trace_v1_is_exactly_twelve_new_cells() -> None:
     assert all("experiment.max_tasks=2" in cell.overrides for cell in cells)
     assert all("method.alpha=32" in cell.overrides for cell in cells)
     assert all("method.dropout=0.1" in cell.overrides for cell in cells)
-    assert all(
-        "sfor_family_trace_v1_20260828" in cell.command()
-        for cell in cells
-    )
+    _assert_portable_output_root(cells)
 
 
 def test_sfor_family_trace_v1_uses_mechanism_completion_artifacts() -> None:
@@ -323,7 +321,4 @@ def test_olora_ablation_v2_has_two_six_cell_methods_and_new_root() -> None:
     assert {cell.method for cell in cells} == {"olora_wrp_only", "olora_bsr_no_wrp"}
     assert {cell.seed for cell in cells} == {38, 42, 2026}
     assert {cell.variant for cell in cells} == {"olora_ablation_v2"}
-    assert all(
-        "olora_ablation_v3_20260821" in cell.command()
-        for cell in cells
-    )
+    _assert_portable_output_root(cells)

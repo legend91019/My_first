@@ -119,7 +119,7 @@ class DocumentationSmokeTest(unittest.TestCase):
             self.assertNotIn("Completed result bundles should be copied", text)
             self.assertNotIn("完成后的结果 bundle 应", text)
             self.assertNotIn("/diskd/", text)
-            self.assertNotIn("/root/autodl-tmp", text)
+            self.assertNotIn("/root/" + "autodl-tmp", text)
 
     def test_runtime_does_not_reference_historical_directories(self) -> None:
         roots = (Path("src"), Path("configs"), Path("scripts"), Path("plotting"))
