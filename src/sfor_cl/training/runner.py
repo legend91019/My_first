@@ -84,7 +84,9 @@ def causal_lm_loss(logits: Any, labels: Any, *, vocab_size: int) -> Any:
     if logits.ndim != 3 or labels.ndim != 2:
         raise ValueError("causal LM logits/labels must be rank 3/rank 2")
     if logits.shape[:2] != labels.shape:
-        raise ValueError("causal LM logits and labels must have matching sequence shape")
+        raise ValueError(
+            "causal LM logits and labels must have matching sequence shape"
+        )
     shifted_labels = functional.pad(labels, (0, 1), value=-100)[..., 1:].contiguous()
     shifted_logits = logits.float().contiguous().view(-1, vocab_size)
     shifted_labels = shifted_labels.view(-1).to(device=shifted_logits.device)
@@ -237,7 +239,11 @@ def estimate_diagonal_fisher(
                     for name, value in batch.items()
                 }
                 output = model(
-                    **{name: value for name, value in single.items() if name != "labels"}
+                    **{
+                        name: value
+                        for name, value in single.items()
+                        if name != "labels"
+                    }
                 )
                 loss = getattr(output, "loss", None)
                 if loss is None:
@@ -1086,15 +1092,11 @@ def run_experiment(config: RootConfig) -> int:
         if collector is not None:
             collector.set_attention_mask(moved["attention_mask"])
         try:
-            try:
-                output = model(**forward_inputs, labels=None)
-            except TypeError:
-                if not wants_hidden_teacher:
-                    raise
-                output = model(**moved, labels=None)
-        finally:
-            if collector is not None:
-                collector.set_attention_mask(None)
+            output = model(**forward_inputs, labels=None)
+        except TypeError:
+            if not wants_hidden_teacher:
+                raise
+            output = model(**moved, labels=None)
         ce_loss = causal_lm_loss(
             output.logits,
             moved["labels"],
@@ -1688,6 +1690,11 @@ def run_experiment(config: RootConfig) -> int:
         task_started=(
             trace_controller.on_task_started
             if trace_controller is not None
+            else None
+        ),
+        after_backward=lambda context: (
+            context.method_data["feature_collector"].set_attention_mask(None)
+            if "feature_collector" in context.method_data
             else None
         ),
     )

@@ -71,6 +71,35 @@ class FakeScheduler:
 
 
 class OptimizerStepTest(unittest.TestCase):
+    def test_after_backward_callback_runs_after_recomputation_window(self) -> None:
+        events: list[str] = []
+
+        callbacks = EngineCallbacks(
+            batches=lambda task, epoch: (0,),
+            planned_steps=lambda task: 1,
+            build_task_runtime=lambda context, planned: TaskRuntime(
+                FakeOptimizer(events), FakeScheduler(events), planned
+            ),
+            loss=lambda task, batch: FakeLoss(events),
+            save_stage=lambda context: None,
+            evaluate_stage=lambda context: None,
+            after_backward=lambda context: events.append("after_backward"),
+        )
+        engine = ContinualEngine(
+            tasks=("task",),
+            strategy=RecordingStrategy(events),
+            callbacks=callbacks,
+            accumulation=1,
+            epochs=1,
+        )
+
+        engine.run()
+
+        self.assertLess(events.index("backward"), events.index("after_backward"))
+        self.assertLess(
+            events.index("after_backward"), events.index("project_gradients")
+        )
+
     def test_scheduler_length_counts_optimizer_steps_after_accumulation(self) -> None:
         self.assertEqual(optimizer_step_count(10, epochs=2, accumulation=4), 6)
 

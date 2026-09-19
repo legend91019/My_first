@@ -8,6 +8,7 @@ import numpy as np
 
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.runtime.manifest import RunStore, StageRecord
+from sfor_cl.subspaces.features import HistoricalSubspace
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,75 @@ class ResumeState:
     score_matrix: Any
     protocol_audit: dict[str, Any]
     runtime_state: dict[str, Any]
+
+
+def compact_runtime_state(runtime_state: dict[str, Any] | None) -> dict[str, Any]:
+    """Remove dense historical projectors before serializing a stage.
+
+    A projector for a Mistral attention input is a 4096x4096 float32 matrix.
+    The orthonormal historical core is sufficient to reconstruct it after
+    loading and is several orders of magnitude smaller.
+    """
+    compacted = dict(runtime_state or {})
+    raw_subspaces = compacted.get("historical_subspaces")
+    if not isinstance(raw_subspaces, dict):
+        return compacted
+
+    converted: dict[str, dict[str, Any]] = {}
+    for name, subspace in raw_subspaces.items():
+        if not isinstance(subspace, HistoricalSubspace):
+            return compacted
+        converted[name] = {
+            "format": "historical_subspace_v1",
+            "core": np.asarray(subspace.core, dtype=np.float32),
+            "wide_core": np.asarray(subspace.wide_core, dtype=np.float32),
+            "singular_values": np.asarray(
+                subspace.singular_values, dtype=np.float32
+            ),
+            "k_layer": int(subspace.k_layer),
+            "wide_rank": int(subspace.wide_rank),
+            "projector": None,
+        }
+    compacted["historical_subspaces"] = converted
+    compacted.pop("projectors", None)
+    return compacted
+
+
+def restore_runtime_state(runtime_state: dict[str, Any] | None) -> dict[str, Any]:
+    """Restore compact historical subspaces and their in-memory projectors."""
+    restored = dict(runtime_state or {})
+    raw_subspaces = restored.get("historical_subspaces")
+    if not isinstance(raw_subspaces, dict):
+        return restored
+
+    subspaces: dict[str, HistoricalSubspace] = {}
+    for name, value in raw_subspaces.items():
+        if not isinstance(value, dict) or value.get("format") != (
+            "historical_subspace_v1"
+        ):
+            return restored
+        core = np.asarray(value["core"], dtype=np.float32)
+        wide_core = np.asarray(value["wide_core"], dtype=np.float32)
+        projector = np.eye(core.shape[0], dtype=np.float32) - core @ core.T
+        subspaces[name] = HistoricalSubspace(
+            core=core,
+            wide_core=wide_core,
+            projector=projector,
+            singular_values=np.asarray(
+                value["singular_values"], dtype=np.float32
+            ),
+            k_layer=int(value["k_layer"]),
+            wide_rank=int(value["wide_rank"]),
+        )
+    restored["historical_subspaces"] = subspaces
+    if "projectors" not in restored:
+        import torch
+
+        restored["projectors"] = {
+            name: torch.from_numpy(subspace.projector)
+            for name, subspace in subspaces.items()
+        }
+    return restored
 
 
 def save_torch_checkpoint(path: Path, state: dict[str, Any]) -> None:
@@ -77,7 +147,7 @@ def build_stage_checkpoint(
         "protocol_audit": protocol_audit,
         "optimizer": dict(optimizer_state or {}),
         "scheduler": dict(scheduler_state or {}),
-        "runtime_state": dict(runtime_state or {}),
+        "runtime_state": compact_runtime_state(runtime_state),
     }
 
 
@@ -105,7 +175,7 @@ def load_stage(model: Any, strategy: Any, stage: StageRecord) -> ResumeState:
         int(state["sequence_optimizer_step"]),
         state.get("score_matrix"),
         cast(dict[str, Any], state.get("protocol_audit", {})),
-        cast(dict[str, Any], state.get("runtime_state", {})),
+        restore_runtime_state(cast(dict[str, Any], state.get("runtime_state", {}))),
     )
 
 

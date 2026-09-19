@@ -36,6 +36,7 @@ class EngineCallbacks:
     evaluate_stage: Callable[[EngineContext], None]
     probe_step: Callable[[EngineContext], None] | None = None
     task_started: Callable[[EngineContext], None] | None = None
+    after_backward: Callable[[EngineContext], None] | None = None
 
 
 class ContinualEngine:
@@ -98,6 +99,8 @@ class ContinualEngine:
                         loss = self.callbacks.loss(task_name, batch)
                         loss = self.strategy.augment_loss(loss, self.context)
                         self.strategy.backward(loss, self.context, len(group))
+                        if self.callbacks.after_backward is not None:
+                            self.callbacks.after_backward(self.context)
                     self.strategy.project_gradients(self.context)
                     self.strategy.before_optimizer_step(self.context)
                     runtime.optimizer.step()
