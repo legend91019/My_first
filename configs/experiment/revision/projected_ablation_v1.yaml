@@ -1,0 +1,9 @@
+name: projected_ablation_v1
+models: [qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+new_methods: [projected_lora_wrp, projected_lora_freeze_b]
+reused_methods: [projected_lora, sfor]
+orders: [order_1]
+seeds: [42, 2026, 38]
+variant: projected_ablation_v1
+paper_excluded_methods: [bod_projected_lora, projected_lora_bsr]

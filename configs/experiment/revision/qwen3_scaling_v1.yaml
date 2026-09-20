@@ -1,0 +1,10 @@
+name: qwen3_scaling_v1
+models: [qwen3_0_6b_base, qwen3_1_7b_base, qwen3_4b_base, qwen3_8b_base, qwen3_14b_base]
+benchmarks: [official_cl_benchmark_v3]
+orders: [order_1]
+methods: [seq_lora, projected_lora, sfor, olora, bod_olora]
+rank: 8
+alpha: 32
+seeds: [42, 2026, 38]
+variant: qwen3_scaling_v1
+namespace: qwen3_scaling_v1

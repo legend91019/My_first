@@ -3,6 +3,7 @@ import unittest
 from sfor_cl.config.schema import (
     BenchmarkConfig,
     EvaluationConfig,
+    ExperimentConfig,
     MethodConfig,
     ProbeConfig,
     RootConfig,
@@ -70,6 +71,53 @@ class ConfigValidationTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ConfigError, "precision"):
             validate_config(config)
+
+    def test_mechanism_trace_contract_fields_compose_and_validate(self) -> None:
+        from sfor_cl.config.presets import compose_paper_config
+
+        config = compose_paper_config(
+            [
+                "model=qwen3_8b_base",
+                "benchmark=official_cl_benchmark_v3",
+                "experiment.variant=mechanism_trace_v1",
+                "experiment.max_tasks=2",
+                "probe.anchor_samples=512",
+                "probe.logit_anchor_samples=512",
+                "probe.every_optimizer_steps=10",
+                "probe.analysis_seed=1729",
+                "probe.batch_size=2",
+                "probe.trace_task_index=1",
+            ]
+        )
+
+        self.assertEqual(config.experiment.max_tasks, 2)
+        self.assertEqual(config.probe.anchor_samples, 512)
+        self.assertEqual(config.probe.analysis_seed, 1729)
+        self.assertEqual(config.probe.batch_size, 2)
+        self.assertEqual(config.probe.trace_task_index, 1)
+
+    def test_mistral_7b_base_alias_is_unquantized_and_loadable_as_a_preset(
+        self,
+    ) -> None:
+        from sfor_cl.config.presets import compose_paper_config
+
+        config = compose_paper_config(["model=mistral_7b_base"])
+
+        self.assertEqual(config.model.alias, "mistral_7b_base")
+        self.assertEqual(config.model.quantization, "none")
+
+    def test_deferred_evaluation_and_sample_caps_validate(self) -> None:
+        validate_config(
+            RootConfig(
+                experiment=ExperimentConfig(
+                    stage_evaluation=False,
+                    train_sample_cap=64,
+                    test_sample_cap=32,
+                )
+            )
+        )
+        with self.assertRaisesRegex(ConfigError, "sample caps"):
+            validate_config(RootConfig(experiment=ExperimentConfig(train_sample_cap=0)))
 
 
 if __name__ == "__main__":

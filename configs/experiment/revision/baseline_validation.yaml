@@ -1,0 +1,6 @@
+name: baseline_validation
+models: [qwen3_4b_base]
+benchmarks: [official_cl_benchmark_v3]
+orders: [order_1]
+seeds: [42]
+variant: validation_only

@@ -24,6 +24,7 @@ class ExperimentCell:
     variant: str = "default"
     artifacts: tuple[str, ...] = ()
     namespace: str = "paper"
+    overrides: tuple[str, ...] = ()
 
     @property
     def cell_id(self) -> str:
@@ -44,6 +45,7 @@ class ExperimentCell:
         )
         if self.seed is not None:
             values += (f"seed={self.seed}",)
+        values += self.overrides
         return "python -m sfor_cl.cli run " + " ".join(values)
 
     def to_dict(self) -> dict[str, Any]:

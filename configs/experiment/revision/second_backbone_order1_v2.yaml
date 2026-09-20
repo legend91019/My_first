@@ -1,0 +1,15 @@
+name: second_backbone_order1_v2
+models: [mistral_7b_base]
+benchmarks: [official_cl_benchmark_v3]
+orders: [order_1]
+methods: [seq_lora, olora, olora_hard_only, projected_lora, sfor]
+rank: 8
+alpha: 32
+seeds: [42, 2026, 38]
+variant: mistral_unquantized_official_order1_v2
+namespace: mistral_unquantized_official_order1_v2
+stage_evaluation: true
+quantization: none
+precision: bf16
+prompt_template: olora_literal_v1
+decoding: free_greedy

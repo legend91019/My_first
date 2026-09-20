@@ -1,0 +1,11 @@
+name: qwen3_mmlu_hard_training_v1
+models: [qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+methods: [olora_hard_only]
+orders: [order_1]
+seeds: [42, 2026, 38]
+variant: qwen3_mmlu_hard_training_v1
+stage_evaluation: false
+probe:
+  enabled: false
+paper_excluded_methods: [olora_bsr, bod_olora]

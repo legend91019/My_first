@@ -1,40 +1,23 @@
-# 复现协议 / Reproduction Protocol
+# Reproduction Protocol / 复现协议
 
 ## 中文说明
 
-### 两条独立轨道
+仓库保留两条不可混合的轨道：
 
-- `paper/*`：保留第一次投稿的 LLaMA-2/Qwen2.5 实验映射。
-- `revision/*`：本次大修的 Qwen3、扩展 baseline、reference、消融和机制证据。
+- `paper/*`：第一次投稿的历史实验。
+- `revision/*`：Qwen3、官方 CL_Benchmark、扩展 baseline 和机制实验。
 
-两条轨道不能混合聚合。大修主协议使用 Qwen3-0.6B 至 14B 非量化模型；32B 是
-单独的 4-bit stress test。
+旧 `standard_cl_4` 数字标签结果只作 stress test。正式 Standard CL v3 使用
+官方语义标签、O-LoRA 字面 prompt、自由 greedy generation、官方 normalized
+exact match 和每任务完整 7,600 条测试集。非法输出计错并披露。
 
-### 状态分级
+主表固定为 Qwen3-4B/8B、16 方法、三个 order、seed 42/2026/38。共享设置是
+rank 8、alpha 32、dropout 0.1、q_proj/v_proj、1 epoch、micro batch 1、
+gradient accumulation 8、AdamW 1e-4、weight decay 0、constant scheduler、
+max input 512、eval batch 4、max new tokens 50。Scaling 和
+fixed-total-rank 是独立敏感性实验，不得与主表聚合。
 
-| 状态 | 要求 |
-| --- | --- |
-| 协议覆盖 | recipe、typed config、资产和输出契约完整，dry-run 可展开 |
-| 功能复现 | 声明的 GPU cell 实际完成并产生合法 run tree |
-| 数值复现 | 三 seed 聚合完成，并达到预先声明的数值/定性判据 |
-
-本地测试只能证明第一层的一部分，不得据此声称论文数值已经复现。
-
-### 固定项
-
-- 训练 seeds：42、2026、38；数据 split seed：42。
-- LoRA 默认 rank 8、alpha 16、dropout 0.05、q_proj/v_proj、无 bias。
-- AdamW：lr 1e-4、betas (0.9, 0.999)、epsilon 1e-8、weight decay 0。
-- effective batch size 8；scheduler 按真实 optimizer steps 计数。
-- 5-task classification：每任务 2,000 train / 500 test。
-- TRACE：每任务 2,000 train / 250 test。
-- evaluation 默认 batch 8，probe 默认每 50 optimizer steps；机制组每 10 步。
-- Mature SFOR 初始 rank 8、默认 cap 13；requested growth 与 actual growth 分开记录。
-
-Scaling 是例外：rank 与 hidden size 配对为 4/6/8/13/16，详见
-[revision experiment map](revision_experiments.md)。
-
-### 每个 run 必需产物
+每个正式 run 必须包含：
 
 ```text
 runs/<run_id>/
@@ -44,37 +27,99 @@ runs/<run_id>/
   predictions/
   metrics/task_score_matrix.csv
   metrics/summary.json
-  probes/steps.parquet
-  probes/stages.parquet
   checksums.json
 ```
 
-Reference runs 写 `metrics/reference_scores.csv/json`。恢复运行时必须匹配 resolved
-config、model lock、data lock 和代码版本；不同 lock 的 seed 不得聚合。
+机制实验还应包含 probe parquet。恢复运行必须匹配 resolved config、模型/数据
+lock、schema-3 selection lock 和部署身份。正式启动前逐文件复核
+`DEPLOYMENT.json`。不同 lock、asset 或 commit/tree/archive 的 cells 不得聚合。
 
-### 复现边界
-
-非 GPU 验证覆盖配置、网格、数学不变量、数据选择、指标、reference 联结、严格三
-seed 聚合和合成图实际渲染。大模型 CUDA、混合精度、量化、吞吐、数值结论与完整
-405-cell 审计网格仍需目标硬件验证。未执行单元保持 missing，不能用原论文数字填充。
+本地和远端测试只能证明协议与实现行为，不能代替 GPU 数值复现。未运行的 cell
+保持 missing，不得用论文数字或旧结果填充。
 
 ## English
 
-The repository has two non-mixable tracks: preserved first-submission
-`paper/*` recipes and the Qwen3 `revision/*` protocol. Revision models from
-0.6B through 14B are unquantized; 32B is a separate 4-bit stress test.
+The preserved `paper/*` track and the Qwen3 `revision/*` track are not
+mixable. Faithful Standard CL v3 uses official semantic labels, the literal
+O-LoRA prompt, free greedy generation, official normalized exact match, and
+all 7,600 test rows per task. Invalid generations count as errors and remain
+reported.
 
-Training seeds are 42/2026/38 and the split seed is 42. Default LoRA and AdamW
-settings are fixed as listed above, effective batch size is eight, and
-scheduler length counts real optimizer updates. Scaling uses the declared
-model-rank pairs instead of the default rank.
+The main grid is Qwen3-4B/8B, 16 methods, three orders, and seeds
+42/2026/38. Shared settings are rank 8, alpha 32, dropout 0.1, Q/V targets,
+one epoch, micro batch 1, gradient accumulation 8, AdamW at 1e-4, weight
+decay 0, constant scheduling, max input length 512, evaluation batch 4, and
+50 generated tokens. Scaling and fixed-total-rank are separate sensitivity
+experiments.
 
-Every completed run must contain its resolved config, provenance manifest,
-stage state, raw predictions, score matrix, summary, probes, and checksums.
-Reference runs additionally emit reference-score files. Runs with different
-asset locks or incompatible configurations cannot be aggregated.
+Every completed run retains its resolved config, manifest, stage state, raw
+predictions, task matrix, summary, and checksums. Resumption and aggregation
+must match model/data locks, the schema-3 selection lock, and the verified
+deployment identity. Tests establish protocol behavior, not numerical
+reproduction; missing cells remain missing.
 
-Local tests establish protocol behavior, not numerical reproduction. Large
-CUDA runs, mixed precision, quantization, throughput, and paper conclusions
-remain hardware-deferred. Missing cells must remain missing and are never
-filled with first-submission numbers.
+## Current Qwen3 experiment entry points
+
+The following commands are the reproducibility surface for the experiments
+completed during the revision. They default to dry-run; add `--execute` only
+after checking GPU ownership and supplying the verified `DEPLOYMENT.json`.
+
+```bash
+# Inspect the exact 12-cell Projected/SFOR mechanism cohort.
+PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py
+
+# Run one counted gate cell after deployment verification.
+PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py \
+  --method projected_lora_wrp --seed 42 --execute \
+  --deployment-record DEPLOYMENT.json
+
+# O-LoRA intermediate mechanism trace (6 cells, Task 1 -> Task 2).
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe olora_component_trace_v1
+
+# O-LoRA intermediate full Standard CL component ablation (6 cells).
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe olora_component_ablation_v1
+
+# Full O-LoRA family completion (6 cells: olora and bod_olora).
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe olora_component_ablation_completion_v1
+```
+
+The completed evidence packages are external to the source checkout and are
+not committed because they contain large predictions, adapters, and checkpoints.
+A compact package may omit only `training_state.pt`; it must retain manifests,
+resolved configs, summaries, task matrices, probes, layer traces, anchors,
+predictions, logs, and checksums. Missing cells remain missing and are never
+filled with paper numbers.
+
+For a completed bundle, run the structural audit before aggregation:
+
+```bash
+PYTHONPATH=src python scripts/audit_experiment_bundle.py \
+  --runs-root /path/to/local/runs/sfor_family_trace_v1 \
+  --recipe sfor_family_trace_v1 \
+  --output sfor_family_trace_audit.json
+```
+
+Mechanism plots consume raw `task2_steps.parquet` and `layers.parquet` files
+directly. These evidence files are intentionally external to this source
+checkout (for example, the synchronized Windows package may be under
+the local mechanism-trace export directory); pass the actual
+local or server paths explicitly. The plotting command validates all 12 cells, the 64-point step grid,
+the shared `probe_manifest_hash`, and rejects legacy methods:
+
+```bash
+PYTHONPATH=src python scripts/plot_mechanism_family.py \
+  --family sfor \
+  --raw-root data/mechanism_trace_task2/sfor_family/raw \
+  --layers-root data/mechanism_trace_task2/sfor_family/layers \
+  --output-root data/mechanism_trace_task2/sfor_family/outputs
+
+# Use the same entry point for an assembled 12-cell O-LoRA family package.
+PYTHONPATH=src python scripts/plot_mechanism_family.py \
+  --family olora \
+  --raw-root /path/to/olora_family/raw \
+  --layers-root /path/to/olora_family/layers \
+  --output-root /path/to/olora_family/outputs
+```

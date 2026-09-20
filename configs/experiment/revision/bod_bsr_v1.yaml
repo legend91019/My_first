@@ -1,0 +1,7 @@
+name: bod_bsr_v1
+models: [qwen3_4b_base, qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+orders: [order_1, order_2, order_3]
+methods: [bod_projected_lora, bod_olora]
+seeds: [42, 2026, 38]
+namespace: bod_bsr_v1

@@ -10,6 +10,17 @@ from sfor_cl.config.schema import (
     TaskConfig,
 )
 from sfor_cl.config.validate import ConfigError, validate_config
+from sfor_cl.data.official import (
+    OFFICIAL_BENCHMARK,
+    OFFICIAL_BENCHMARK_V1,
+    OFFICIAL_BENCHMARK_V2,
+    OFFICIAL_BENCHMARK_V3,
+    OFFICIAL_BENCHMARKS,
+    OFFICIAL_DATA_ROOT,
+    OFFICIAL_PROMPT_OLORA_LITERAL,
+    OFFICIAL_PROMPT_QWEN_ENHANCED,
+    OFFICIAL_TASK_SPECS,
+)
 
 MODEL_ALIASES = frozenset(
     {
@@ -20,6 +31,7 @@ MODEL_ALIASES = frozenset(
         "qwen3_14b_base",
         "qwen3_32b_base",
         "llama2_7b_hf",
+        "mistral_7b_base",
         "qwen2_5_1_5b",
         "qwen2_5_3b_instruct",
         "qwen2_5_32b",
@@ -35,10 +47,40 @@ QUANTIZED_MODEL_ALIASES = frozenset(
     }
 )
 
+_CLASSIFICATION_LABEL_COUNTS = {
+    "ag_news": 4,
+    "amazon_polarity": 2,
+    "yelp_polarity": 2,
+    "dbpedia_14": 14,
+    "yahoo_answers_topics": 10,
+    "mnli": 3,
+    "qqp": 2,
+    "rte": 2,
+    "sst2": 2,
+    "wic": 2,
+    "cb": 3,
+    "copa": 2,
+    "multirc": 2,
+    "boolq": 2,
+    "imdb": 2,
+}
+
+
+def _classification_task(
+    name: str, train_samples: int = 2_000, test_samples: int = 500
+) -> TaskConfig:
+    return TaskConfig(
+        name,
+        "class_accuracy",
+        train_samples,
+        test_samples,
+        tuple(str(index) for index in range(_CLASSIFICATION_LABEL_COUNTS[name])),
+    )
+
 
 def _classification_tasks() -> tuple[TaskConfig, ...]:
     return tuple(
-        TaskConfig(name, "class_accuracy", 2_000, 500)
+        _classification_task(name)
         for name in (
             "ag_news",
             "amazon_polarity",
@@ -52,7 +94,7 @@ def _classification_tasks() -> tuple[TaskConfig, ...]:
 def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
     """Four-task order shared by recent orthogonal-LoRA comparisons."""
     return tuple(
-        TaskConfig(name, "class_accuracy", 2_000, 500)
+        _classification_task(name)
         for name in (
             "dbpedia_14",
             "amazon_polarity",
@@ -62,14 +104,52 @@ def _standard_cl_4_tasks() -> tuple[TaskConfig, ...]:
     )
 
 
+def _official_cl_tasks(
+    *, test_samples: int = 200, metric: str = "class_accuracy"
+) -> tuple[TaskConfig, ...]:
+    """Official O-LoRA asset caps, in Order-1 canonical order."""
+
+    limits = {
+        "dbpedia": 10_000,
+        "amazon": 5_000,
+        "yahoo": 10_000,
+        "agnews": 4_000,
+    }
+    return tuple(
+        TaskConfig(
+            name,
+            metric,
+            limits[name],
+            test_samples,
+            OFFICIAL_TASK_SPECS[name].labels,
+        )
+        for name in ("dbpedia", "amazon", "yahoo", "agnews")
+    )
+
+
 def _benchmark(name: str) -> BenchmarkConfig:
     if name == "classification_5":
         return BenchmarkConfig(name, _classification_tasks(), 42)
     if name == "standard_cl_4":
         return BenchmarkConfig(name, _standard_cl_4_tasks(), 42)
+    if name in OFFICIAL_BENCHMARKS:
+        faithful = name == OFFICIAL_BENCHMARK_V3
+        return BenchmarkConfig(
+            name,
+            _official_cl_tasks(
+                test_samples=7_600 if faithful else 200,
+                metric="official_exact_match" if faithful else "class_accuracy",
+            ),
+            42,
+            prompt_template=(
+                OFFICIAL_PROMPT_OLORA_LITERAL
+                if faithful
+                else OFFICIAL_PROMPT_QWEN_ENHANCED
+            ),
+        )
     if name == "classification_15":
         extra = tuple(
-            TaskConfig(task, "class_accuracy", 2_000, 500)
+            _classification_task(task)
             for task in (
                 "mnli",
                 "qqp",
@@ -92,7 +172,7 @@ def _benchmark(name: str) -> BenchmarkConfig:
                 TaskConfig("scienceqa", "option_accuracy", 2_000, 250),
                 TaskConfig("dialogsum", "rouge_l", 2_000, 250),
                 TaskConfig("codealpaca", "rouge_l", 2_000, 250),
-                TaskConfig("ag_news", "class_accuracy", 2_000, 250),
+                _classification_task("ag_news", test_samples=250),
             ),
             42,
         )
@@ -169,7 +249,7 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             config,
             **{section_name: replace(section, **{field_name: _parse_scalar(value)})},
         )
-    permutations_by_benchmark = {
+    permutations_by_benchmark: dict[str, dict[str, tuple[int, ...]]] = {
         "classification_5": {
             "canonical": (0, 1, 2, 3, 4),
             "order_1": (0, 1, 2, 3, 4),
@@ -177,6 +257,24 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             "order_3": (4, 3, 2, 1, 0),
         },
         "standard_cl_4": {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK: {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK_V1: {
+            "canonical": (0, 1, 2, 3),
+            "order_1": (0, 1, 2, 3),
+            "order_2": (0, 1, 3, 2),
+            "order_3": (2, 1, 3, 0),
+        },
+        OFFICIAL_BENCHMARK_V2: {
             "canonical": (0, 1, 2, 3),
             "order_1": (0, 1, 2, 3),
             "order_2": (0, 1, 3, 2),
@@ -305,8 +403,92 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
         config = replace(
             config, method=replace(config.method, max_rank=config.method.rank + 5)
         )
+    if config.benchmark.name in OFFICIAL_BENCHMARKS:
+        constrained = config.benchmark.name == OFFICIAL_BENCHMARK_V2
+        variable_rank = config.experiment.variant in {
+            "fixed_total_rank",
+            "rank_ablation_v1",
+        }
+        config = replace(
+            config,
+            method=replace(
+                config.method,
+                rank=(
+                    config.method.rank
+                    if variable_rank and "rank" in explicit_method_fields
+                    else 8
+                ),
+                alpha=(
+                    config.method.alpha
+                    if variable_rank and "alpha" in explicit_method_fields
+                    else 32
+                ),
+                dropout=0.1,
+                target_modules=("q_proj", "v_proj"),
+            ),
+            trainer=replace(
+                config.trainer,
+                epochs=1,
+                micro_batch_size=1,
+                gradient_accumulation_steps=8,
+                learning_rate=1e-4,
+                weight_decay=0.0,
+                scheduler="constant",
+                max_input_length=512,
+            ),
+            evaluation=replace(
+                config.evaluation,
+                max_new_tokens=50,
+                batch_size=4,
+                decoding=(
+                    "manifest_option_constrained_greedy"
+                    if constrained
+                    else "free_greedy"
+                ),
+            ),
+        )
+        if config.experiment.name == "smoke":
+            config = replace(
+                config,
+                experiment=replace(
+                    config.experiment,
+                    name={
+                        OFFICIAL_BENCHMARK_V1: "faithful_standard_cl_v1",
+                        OFFICIAL_BENCHMARK_V2: "faithful_standard_cl_v2",
+                        OFFICIAL_BENCHMARK_V3: "faithful_standard_cl_v3",
+                    }[config.benchmark.name],
+                    output_root={
+                        OFFICIAL_BENCHMARK_V1: "runs/faithful_standard_cl_v1",
+                        OFFICIAL_BENCHMARK_V2: "runs/faithful_standard_cl_v2",
+                        OFFICIAL_BENCHMARK_V3: "runs/faithful_standard_cl_v3",
+                    }[config.benchmark.name],
+                ),
+            )
+        config = _attach_official_asset_hash(config)
     validate_config(config)
     return config
+
+
+def _attach_official_asset_hash(config: RootConfig) -> RootConfig:
+    """Include the immutable asset manifest hash in stable run identity."""
+
+    path = OFFICIAL_DATA_ROOT / "manifest.json"
+    protocol_hash = config.benchmark.name
+    if not path.is_file():
+        return replace(
+            config,
+            experiment=replace(config.experiment, protocol_hash=protocol_hash),
+        )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    asset_hash = str(payload.get("asset_hash", ""))
+    return replace(
+        config,
+        experiment=replace(
+            config.experiment,
+            protocol_hash=protocol_hash,
+            asset_manifest_hash=asset_hash,
+        ),
+    )
 
 
 def config_json(config: RootConfig) -> str:

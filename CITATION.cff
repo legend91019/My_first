@@ -1,8 +1,8 @@
 cff-version: 1.2.0
-message: "If you use this reproduction repository, cite the original paper."
-title: "SFOR Continual Learning Reproduction"
+message: "If you use this anonymous reproduction repository, cite the associated paper title during anonymous review."
+title: "Anonymous Reproduction Code for On the Instability of Orthogonal LoRA in Continual Learning"
 type: software
 version: 0.1.0
-date-released: 2026-07-14
+date-released: 2026-09-12
 license: MIT
 

@@ -9,3 +9,6 @@ logits_kl: true
 representation_drift: true
 projection_energy: true
 fisher_quadratic: false
+analysis_seed: 1729
+batch_size: 2
+trace_task_index: 1

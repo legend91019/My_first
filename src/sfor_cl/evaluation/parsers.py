@@ -30,14 +30,47 @@ def normalize_text(text: str) -> str:
 
 def parse_class_label(text: str, labels: tuple[str, ...]) -> str | None:
     tokens = normalize_text(text).split()
+    normalized = {
+        label: normalize_text(label).split()
+        for label in labels
+        if normalize_text(label)
+    }
+    exact = [label for label, expected in normalized.items() if tokens == expected]
+    if len(exact) == 1:
+        return exact[0]
 
-    def contains_label(label: str) -> bool:
-        expected = normalize_text(label).split()
+    matches: dict[str, list[tuple[int, int]]] = {}
+    for label, expected in normalized.items():
         width = len(expected)
-        return width > 0 and any(
-            tokens[index : index + width] == expected
+        spans = [
+            (index, index + width)
             for index in range(len(tokens) - width + 1)
-        )
+            if tokens[index : index + width] == expected
+        ]
+        if spans:
+            matches[label] = spans
 
-    candidates = [label for label in labels if contains_label(label)]
-    return candidates[0] if len(candidates) == 1 else None
+    candidates: set[str] = set()
+    for label, spans in matches.items():
+        for start, stop in spans:
+            nested = any(
+                other != label
+                and len(normalized[other]) > len(normalized[label])
+                and any(
+                    other_start <= start and stop <= other_stop
+                    for other_start, other_stop in other_spans
+                )
+                for other, other_spans in matches.items()
+            )
+            if not nested:
+                candidates.add(label)
+                break
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def parse_exact_class_label(text: str, labels: tuple[str, ...]) -> str | None:
+    """Apply normalized whole-string matching for official O-LoRA outputs."""
+
+    normalized = normalize_text(text)
+    matches = [label for label in labels if normalize_text(label) == normalized]
+    return matches[0] if len(matches) == 1 else None

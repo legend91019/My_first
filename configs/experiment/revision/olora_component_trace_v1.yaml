@@ -1,0 +1,16 @@
+name: olora_component_trace_v1
+models: [qwen3_8b_base]
+benchmarks: [official_cl_benchmark_v3]
+methods: [olora_hard_only, olora_effective_only]
+orders: [order_1]
+seeds: [42, 2026, 38]
+max_tasks: 2
+variant: olora_component_trace_v1
+probe:
+  every_optimizer_steps: 10
+  anchor_samples: 512
+  logit_anchor_samples: 512
+  analysis_seed: 1729
+  batch_size: 2
+  trace_task_index: 1
+paper_excluded_methods: [olora_bsr, bod_olora]

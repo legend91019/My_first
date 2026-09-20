@@ -26,6 +26,29 @@ class BaseSvdStrategy(SforStrategy):
         collector = method_data.get("feature_collector")
         if collector is not None:
             collector.remove_hooks()
-            method_data["projectors"] = collector.projectors(
-                self.tau, self.k_min, self.max_k
-            )
+            wide_max_k = method_data.get("historical_wide_max_k")
+            if wide_max_k is None:
+                import torch
+
+                subspaces = collector.subspaces(self.tau, self.k_min, self.max_k)
+                method_data["historical_subspaces"] = subspaces
+                method_data["historical_subspaces_task_index"] = context.task_index
+                method_data["projectors"] = {
+                    name: torch.from_numpy(value.projector)
+                    for name, value in subspaces.items()
+                }
+            else:
+                import torch
+
+                subspaces = collector.subspaces(
+                    self.tau,
+                    self.k_min,
+                    self.max_k,
+                    int(wide_max_k),
+                )
+                method_data["historical_subspaces"] = subspaces
+                method_data["historical_subspaces_task_index"] = context.task_index
+                method_data["projectors"] = {
+                    name: torch.from_numpy(value.projector)
+                    for name, value in subspaces.items()
+                }

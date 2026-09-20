@@ -1,0 +1,4 @@
+alias: mistral_7b_base
+local_root: model/weights
+revision: null
+quantization: none

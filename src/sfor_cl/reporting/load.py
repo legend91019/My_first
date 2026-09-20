@@ -24,6 +24,12 @@ def _config_axes(config: dict[str, Any]) -> dict[str, Any]:
         "epochs": config["trainer"]["epochs"],
         "variant": variant,
         "cell_id": experiment.get("cell_id", ""),
+        "protocol_hash": experiment.get("protocol_hash", ""),
+        "asset_manifest_hash": experiment.get("asset_manifest_hash", ""),
+        "selection_lock_hash": experiment.get("selection_lock_hash", ""),
+        "deployment_commit": experiment.get("deployment_commit", ""),
+        "deployment_tree": experiment.get("deployment_tree", ""),
+        "deployment_archive_sha256": experiment.get("deployment_archive_sha256", ""),
     }
 
 
@@ -41,7 +47,17 @@ def load_runs(root: Path) -> list[dict[str, Any]]:
         if not summary_path.exists():
             continue
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
-        rows.append({"run_id": run_root.name, **_config_axes(config), **summary})
+        rows.append(
+            {
+                "run_id": run_root.name,
+                "status": manifest["status"],
+                **_config_axes(config),
+                **summary,
+                "provenance": manifest.get("provenance", {}),
+                "protocol": manifest.get("protocol", {}),
+                "resource_costs": manifest.get("resource_costs", {}),
+            }
+        )
     return rows
 
 

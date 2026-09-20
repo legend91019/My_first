@@ -1,0 +1,13 @@
+name: mmlu_general_ability_bsr_v1
+role: collateral_damage_general_ability
+model: qwen3_8b_base
+order: order_1
+methods: [olora_bsr, projected_lora_bsr]
+seeds: [42, 2026, 38]
+subjects: 57
+split: test
+few_shot: 0
+scoring: abcd_single_token_conditional_log_probability
+temperature: 0.0
+batch_size: 16
+source_commit: 4450500f923c49f1fb1dd3d99108a0bd9717b660

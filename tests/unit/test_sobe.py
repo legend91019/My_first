@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from sfor_cl.methods.mature_sfor import (
+    MatureSforStrategy,
     expand_lora_pair,
     historical_b_gradient_mask,
     rank_trajectory,
@@ -46,6 +47,27 @@ class SobeTest(unittest.TestCase):
     def test_model_specific_five_task_trajectories(self) -> None:
         self.assertEqual(rank_trajectory(8, 1, 13, transitions=4), (8, 9, 10, 11, 12))
         self.assertEqual(rank_trajectory(8, 2, 13, transitions=4), (8, 10, 12, 13, 13))
+
+    def test_mature_sfor_resume_restores_growth_configuration_and_events(self) -> None:
+        strategy = MatureSforStrategy(max_rank=17, expansion_step=2, tau=0.95)
+        strategy.rank_events = [
+            {
+                "layer": "block.q_proj",
+                "rank_before": 8,
+                "requested_delta": 2,
+                "actual_delta": 2,
+                "rank_after": 10,
+                "max_rank": 17,
+            }
+        ]
+        restored = MatureSforStrategy()
+
+        restored.load_state_dict(strategy.state_dict())
+
+        self.assertEqual(restored.max_rank, 17)
+        self.assertEqual(restored.expansion_step, 2)
+        self.assertEqual(restored.rank_events, strategy.rank_events)
+        self.assertEqual(restored.tau, 0.95)
 
 
 if __name__ == "__main__":

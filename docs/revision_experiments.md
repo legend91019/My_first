@@ -1,104 +1,140 @@
-# 大修实验映射 / Revision Experiment Map
+# Revision Experiment Map / 修订实验映射
 
 ## 中文说明
 
-### 实验组与原论文关系
+当前正式路径分为三个阶段，不能跳级：
 
-| Revision recipe | 单元数 | 目的 | 对应原论文 |
-| --- | ---: | --- | --- |
-| `pilot` | 3 | 0.6B、单 seed，验证端到端生命周期 | 新增预检 |
-| `screening` | 10 | 4B、单 seed，淘汰明显失效配置 | 新增预检 |
-| `references` | 36 | 单任务 LoRA 与联合 LoRA reference，含与主表匹配的 `standard_cl_4` | 新增；用于 Intransigence |
-| `main` | 180 | 4B/8B、三种 order、十种方法、三 seed | 重做原主结果表 |
-| `mechanism` | 9 | 4B TRACE，高频真实更新与旧任务伤害 probe | 替换并扩展原 Figure 2 |
-| `ablation` | 84 | 分离 freeze-B、gradient projection、WRP、expansion | 重做原 Table 12 |
-| `stability_plasticity` | 0 | 从 `main + references` 画 LA/BWT 与 -I/BWT | 替换原 Figure 6 |
-| `scaling` | 60 | Qwen3 同家族五尺寸、配对相对 rank | 重做原 Figures 7-8 |
-| `long_horizon` | 15 | 4B、15 任务 | 重做原 Figures 4-5 |
-| `capacity` | 60 | rank 2/4/8/16/32 | 重做原 Figure 9 |
-| `full_references` | 12 | 单任务/联合 full-FT reference | 新增上界 |
-| `sculpting_baseline` | 12 | SeqFT 对 Adaptive SVD | 新增直接来源基线 |
+| Recipe | Cells | 用途 |
+| --- | ---: | --- |
+| `baseline_validation` | 36 | 九种可调方法各四个 training-holdout 候选 |
+| `main` | 270 | 15 methods x 2 models x 3 orders x 3 seeds |
+| `fixed_total_rank` | 288 | 使用同一 v3 数据协议的独立容量敏感性实验 |
 
-`revision/all` 当前展开 481 个命令，其中包含 pilot 与 screening。单任务 reference
-的一个 cell 内部会从相同基础模型分别训练五次，因此不能把 cell 数直接当作等价
-训练次数。
+其他 recipe 数量为：`pilot=3`、`screening=16`、`references=36`、
+`mechanism=9`、`ablation=84`、`scaling=60`、`long_horizon=15`、
+`capacity=60`、`full_references=12`、`sculpting_baseline=12`。
+`olora_bsr_clean_v1` 是独立的 6-cell 单种子扩展（Qwen3-4B/8B、三个 order、
+seed 42），不进入 `main` 聚合。
+`olora_component_trace_v1` 和 `olora_component_ablation_v1` 是只包含两个中间体
+的独立 O-LoRA 组件实验：`olora_hard_only`、`olora_effective_only`。前者只跑
+DBpedia -> Amazon 两任务机制追踪，后者跑完整四任务；每个 recipe 都是 6 cells
+（两方法 x 三 seeds），使用新输出根，不能与旧
+`olora_ablation_v1/v2`、`olora_bsr_clean_v1` 或 `main` 合并。
+`revision/all` 当前展开 1053 条命令，只用于审计，不建议直接执行。
 
-### 推荐顺序与停止条件
+主表与 validation 均使用 `official_cl_benchmark_v3`。旧
+`standard_cl_4` 结果不得进入主表。36 个 validation cells 完成后生成
+schema-3 lock：
 
-1. `pilot`：三种方法都必须完成；检查 loss、rank、score matrix、probe 和断点文件。
-2. `screening`：仅跑 seed 42；若某方法不稳定，先修配置，不进入三 seed 主表。
-3. `references`：先得到每任务单独学习上界，之后才能计算 Intransigence。
-4. `main`：完成 4B 后先聚合，再决定是否提交 8B。
-5. `mechanism` 与 `ablation`：用于回答因果链和组件贡献，不由主表结果替代。
-6. `scaling`、`long_horizon`、`capacity`：主结论稳定后再跑。
-7. `full_references` 与 `sculpting_baseline`：显存和总耗时最高，最后执行。
-
-任一组缺 seed、出现 NaN、不同 seed 使用不同资产 lock，或 score matrix 有空的已学
-任务单元时，不进入下一组。
-
-### Scaling 设计
-
-全部模型来自 Qwen3 Dense Base 家族，使用相同 tokenizer 范式、相同数据、优化器、
-训练预算与超参数搜索预算。主 scaling 不混入 4-bit 32B。LoRA rank 按
-`rank / hidden_size` 近似恒定配对：
-
-| Model | Hidden size | Rank |
-| --- | ---: | ---: |
-| Qwen3-0.6B-Base | 1024 | 4 |
-| Qwen3-1.7B-Base | 2048 | 6 |
-| Qwen3-4B-Base | 2560 | 8 |
-| Qwen3-8B-Base | 4096 | 13 |
-| Qwen3-14B-Base | 5120 | 16 |
-
-这不是逐模型调参；所有方法使用同一映射。32B 可单独做 4-bit stress test，但必须
-单独报告，不能与上表拟合为同一 scaling 曲线。
-
-### 粗略 GPU 时间
-
-在没有 pilot 实测吞吐前，只给区间：一张 A100 80GB 跑完整筛选后网格约 4-7 周；
-四张独占 A100 约 14-24 天。RTX 6000 Ada 48GB 单卡约 6-10 周，并且 4B full-FT
-可能因 AdamW 状态和长序列显存不足而需要 gradient checkpointing 或移到 A100。
-
-最终排期必须用 pilot 的实际 `seconds / optimizer step` 与 evaluation tokens/s 更新：
-
-```text
-cell_hours = train_steps * seconds_per_step / 3600 + evaluation_hours
-wall_days  = sum(cell_hours) / (24 * usable_gpu_count * utilization)
+```bash
+PYTHONPATH=src python scripts/build_validation_selection.py \
+  --runs-root runs \
+  --output reports/validation_selection.json
 ```
 
-建议利用率按 0.75-0.85 估计，不按理论 100% 计算。
+lock 必须绑定 Qwen3-4B、Order 1、seed 42、共享 trainer/evaluation 配置、
+官方资产 hash、部署身份，以及每种方法四个有限分数和确定性获胜候选。
+测试集指标不得参与选择。正式执行还要求部署目录中每个 tracked file 与
+`DEPLOYMENT.json` 的 size/SHA-256 一致。
+
+在 validation 后，每种 baseline 先运行 Qwen3-4B/Order-1/seed-42 单 cell
+门禁。CL-LoRA 因 causal-LM 忠实度门禁失败而排除；其余 15 种方法使用同一
+部署与 selection lock 组成 270-cell 主网格。SFOR 是 Freeze-B + WRP 的
+hard-repair 方法；历史 Projected LoRA+BSR 扩展不进入新的论文表格、图或讨论。
+SD-LoRA 和 InfLoRA 必须标为 causal-LM adaptation。
+
+```bash
+PYTHONPATH=src python scripts/run_revision_slice.py \
+  --recipe main --model qwen3_4b_base \
+  --benchmark official_cl_benchmark_v3 \
+  --order order_1 --seed 42 \
+  --selection-lock reports/validation_selection.json \
+  --deployment-record DEPLOYMENT.json
+```
+
+上面的命令不带 `--execute`，只做 dry-run。正式执行前必须再次检查 GPU
+占用和部署 hash；不要终止其他用户进程。
+
+主表结果必须按每个 order 的三个 seed 先求 mean +/- std，再求 Avg。
+单个 model/method 的 9-cell 结果使用 `aggregate_main_group`；只有完整且
+部署身份一致的 270 cells 才能使用 `aggregate_main_table`。
 
 ## English
 
-### Groups and Paper Mapping
+The release path is validation, one-cell baseline gates, and only then the
+full main grid. `baseline_validation` has 36 cells. `main` has 270 cells:
+15 methods x 2 models x 3 orders x 3 seeds. CL-LoRA is excluded after its
+failed causal-LM fidelity gate. `fixed_total_rank` is a separate
+288-cell fixed-total-rank sensitivity study and is not a prerequisite for the
+main table; its results must not be merged with the main table. `revision/all`
+currently expands 1053 commands and is an audit surface,
+not a launch command.
+The isolated `olora_component_trace_v1` and `olora_component_ablation_v1`
+recipes each contain 6 cells (two methods x three seeds): `olora_hard_only` and
+`olora_effective_only`. The trace
+recipe trains only the first two tasks; the ablation recipe trains all four.
+Their fresh output roots are not mergeable with `main`, the legacy
+`olora_ablation_v1/v2` recipes, or `olora_bsr_clean_v1`.
 
-The revision separates pipeline validation, matched `standard_cl_4` references, main comparisons,
-mechanism evidence, ablations, scaling, long-horizon behavior, capacity, and
-full-parameter controls. The table above is normative; the matching auditable
-files are under `configs/experiment/revision/`.
+Validation and main cells use `official_cl_benchmark_v3`. The 36 validation cells
+replace the invalid selection path used by the old 180-cell diagnostic grid;
+neither those old selections nor their results may enter v3. The selection
+builder requires four complete canonical candidates per tunable method,
+finite validation AA, one deterministic training-holdout split, the declared
+Qwen3-4B/Order-1/seed-42 axes, one shared trainer/evaluation signature, and one
+deployment identity. Its schema-3 lock integrity-binds complete candidate and
+winner evidence.
 
-`revision/all` expands 481 commands including pilot and screening cells. A
-single per-task-reference cell trains five independently initialized copies,
-so raw cell count is not equivalent to training cost.
+After selection, gate every method first on Qwen3-4B/Order-1/seed-42. Do not
+start the complete 270-cell grid without explicit approval. Main aggregation
+requires exactly 270 cells from `experiment=revision/main`,
+`variant=main_outcomes`, one selection lock, and one verified
+commit/tree/archive deployment. Use `aggregate_main_group` for a single
+9-cell model/method result and `aggregate_main_table` only for the full grid.
 
-### Execution Order
+Resource reporting must retain training wall time, evaluation wall time,
+GPU-hours, peak allocated and reserved memory, optimizer steps, training
+examples, auxiliary forwards, Fisher budget, SVD costs, and capacity growth.
+Missing or mixed cells remain errors.
 
-Run pilot, screening, LoRA references, 4B main, 8B main, mechanism, ablation,
-scaling, long horizon, capacity, full references, and Sculpting in that order.
-Do not advance when a seed is missing, a learned-task matrix entry is empty,
-values are non-finite, or asset locks differ across seeds.
+## Mechanism trace v1 / 机制追踪 v1
 
-### Scaling Protocol
+当前机制追踪使用 Qwen3-8B、Order-1 和 seeds 42/2026/38。旧的
+`mechanism_trace_v1` 输出保留为历史资产，不得与新版家族图混合。论文可复核的
+家族实验分别是：O-LoRA family（`olora`、`olora_hard_only`、
+`olora_effective_only`、`bod_olora`）和 Projected/SFOR family
+（`projected_lora`、`projected_lora_wrp`、`projected_lora_freeze_b`、`sfor`）。
+两者都只追踪 DBpedia -> Amazon，并各使用独立的新 namespace；每个家族为 12
+cells。O-LoRA component ablation 的完整四任务批次是独立的 6-cell
+`olora`/`bod_olora` completion，不与机制 trace 混为一个结果表。
 
-The main scaling test uses only unquantized Qwen3 Dense Base models and a
-single tokenizer/training protocol. Ranks 4/6/8/13/16 approximately preserve
-`rank / hidden_size` for 0.6B/1.7B/4B/8B/14B. Qwen3-32B is a separate 4-bit
-stress test and must not be fitted into the same curve.
+每个机制 cell 使用固定 analysis seed 1729，从官方 DBpedia test 分层选择
+512 条只读 probe；新版家族统一使用 alpha=32、dropout=0.1。Task 1 保存 `mechanism_anchor.safetensors`，Task 2 在 step 0、
+每 10 steps 和 final step 625 记录 `task2_steps.parquet` 与 `layers.parquet`。
+完整词表 KL 只在监督 answer-token positions 上计算，anchor logits 放在 CPU，
+GPU 同时只保留一个 probe batch。历史子空间来自 Task-1 training-feature
+collector，功能损害来自独立 held-out probe。
 
-### Runtime Budget
+```bash
+PYTHONPATH=src python scripts/audit_mechanism_trace_v1.py \
+  --output reports/protocol/mechanism_trace_v1_audit.json
+PYTHONPATH=src python scripts/run_sfor_family_trace_v1.py
+PYTHONPATH=src python scripts/run_projected_ablation_v1.py \
+  --method projected_lora_wrp --seed 42
+PYTHONPATH=src python scripts/run_mechanism_trace_v1.py \
+  --method projected_lora --seed 42
+```
 
-Before measuring the pilot, budget roughly 4-7 weeks on one A100 80GB or
-14-24 days on four dedicated A100s. A single RTX 6000 Ada 48GB is roughly a
-6-10 week plan and may not fit the 4B full-FT controls without memory-saving
-changes. Replace these ranges with measured training and generation throughput
-after pilot completion.
+这些命令默认只 dry-run；实际执行必须增加 `--execute` 并提供当前部署的
+`DEPLOYMENT.json`。首个 counted gate 是 Projected+WRP/seed42；其 64 个
+Task-2 trace points、有限值、anchor/probe hash、Freeze-B/WRP 行为、标准 CL
+指标和资源记录全部通过后，才可把余下 cells 分配到 GPU 1/2/3。
+
+The legacy 15-cell mechanism cohort is archival. The current matched
+Projected/SFOR family is a separate 12-cell two-task release with
+`alpha=32` and `dropout=0.1`; its counted gate is
+`projected_lora_wrp` seed 42. Expansion requires 64 finite Task-2 points and
+matching deployment, protocol, asset, probe, and anchor identities. The
+O-LoRA family and its six-cell full-sequence completion are separate cohorts.
+The previously documented 21-cell release is therefore a historical planning
+label, not a current aggregation target.

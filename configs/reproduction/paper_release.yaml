@@ -1,0 +1,33 @@
+schema_version: 1
+recipe_slices:
+  - recipe: main
+    models: [qwen3_8b_base]
+    benchmark: official_cl_benchmark_v3
+    methods:
+      - seq_lora
+      - inc_lora
+      - replay_5pct
+      - lwf
+      - ewc
+      - projected_lora
+      - olora
+      - n_lora
+      - sd_lora
+      - sfor
+    orders: [order_1, order_2, order_3]
+    seeds: [42, 2026, 38]
+  - recipe: projected_ablation_v1
+  - recipe: olora_hard_protection_v1
+  - recipe: sfor_family_trace_v1
+  - recipe: olora_component_trace_v1
+  - recipe: olora_component_family_trace_completion_v1
+  - recipe: olora_component_ablation_v1
+  - recipe: qwen3_mmlu_hard_training_v1
+  - recipe: second_backbone_order1_v2
+standalone_entrypoints:
+  - scripts/run_mmlu_general_ability_v1.py
+  - scripts/run_mmlu_hard_protection_v1.py
+excluded_recipes:
+  - second_backbone_order1_v1
+  - rank_ablation_v1
+  - qwen3_scaling_v1

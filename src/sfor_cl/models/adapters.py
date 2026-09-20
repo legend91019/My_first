@@ -28,6 +28,15 @@ class PeftLoraHandle:
     def b(self) -> Any:
         return self.layer.lora_B[self.adapter_name].weight
 
+    @property
+    def base_weight(self) -> Any:
+        base = (
+            self.layer.get_base_layer()
+            if hasattr(self.layer, "get_base_layer")
+            else self.layer.base_layer
+        )
+        return base.weight
+
     def set_trainable(self, a: bool, b: bool) -> None:
         self.a.requires_grad_(a)
         self.b.requires_grad_(b)
@@ -66,32 +75,8 @@ def iter_peft_lora_handles(
             yield PeftLoraHandle(name, module, adapter_name)
 
 
-def _replace_optimizer_parameter(
-    optimizer: Any, old: Any, new: Any, dimension: int, added: int
-) -> None:
-    for group in optimizer.param_groups:
-        group["params"] = [
-            new if parameter is old else parameter for parameter in group["params"]
-        ]
-    old_state = optimizer.state.pop(old, {})
-    new_state: dict[str, Any] = {}
-    for key, value in old_state.items():
-        if getattr(value, "shape", None) == old.shape:
-            pad_shape = list(value.shape)
-            pad_shape[dimension] = added
-            import torch
-
-            padding = torch.zeros(pad_shape, device=value.device, dtype=value.dtype)
-            new_state[key] = torch.cat((value, padding), dim=dimension)
-        else:
-            new_state[key] = value
-    if new_state:
-        optimizer.state[new] = new_state
-
-
 def expand_peft_rank(
     handle: PeftLoraHandle,
-    optimizer: Any,
     requested_delta: int,
     max_rank: int,
     seed: int,
@@ -139,16 +124,14 @@ def expand_peft_rank(
         alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
         new_rank=new_a.shape[0],
     )
-    _replace_optimizer_parameter(optimizer, old_a, new_a, 0, actual)
-    _replace_optimizer_parameter(optimizer, old_b, new_b, 1, actual)
     return rank_before, actual, rank_before + actual
 
 
 def expand_task_lora_block(
     handle: PeftLoraHandle,
-    optimizer: Any,
     block_rank: int,
     base_rank: int,
+    initializer: Any | None = None,
 ) -> tuple[int, int]:
     try:
         import torch
@@ -160,8 +143,11 @@ def expand_task_lora_block(
     previous_scaling = float(handle.layer.scaling[handle.adapter_name])
     rank_before = old_a.shape[0]
     new_a_rows = old_a.new_empty((block_rank, old_a.shape[1]))
-    nn.init.kaiming_uniform_(new_a_rows, a=math.sqrt(5))
     new_b_columns = old_b.new_zeros((old_b.shape[0], block_rank))
+    if initializer is None:
+        nn.init.kaiming_uniform_(new_a_rows, a=math.sqrt(5))
+    else:
+        initializer(new_a_rows, new_b_columns)
     new_a = nn.Parameter(
         torch.cat((old_a.detach(), new_a_rows), dim=0), requires_grad=True
     )
@@ -180,6 +166,4 @@ def expand_task_lora_block(
         alpha=float(handle.layer.lora_alpha[handle.adapter_name]),
         new_rank=new_a.shape[0],
     )
-    _replace_optimizer_parameter(optimizer, old_a, new_a, 0, block_rank)
-    _replace_optimizer_parameter(optimizer, old_b, new_b, 1, block_rank)
     return rank_before, rank_before + block_rank

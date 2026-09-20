@@ -11,6 +11,7 @@ from sfor_cl.methods.base import NoOpStrategy
 class EwcState:
     means: dict[str, NDArray[np.float32]] = field(default_factory=dict)
     fisher: dict[str, NDArray[np.float32]] = field(default_factory=dict)
+    sample_count: int = 0
 
     def penalty(self, parameters: dict[str, NDArray[np.floating]]) -> float:
         total = 0.0
@@ -33,7 +34,7 @@ class EwcStrategy(NoOpStrategy):
                 fisher = parameter.new_tensor(state.fisher[name])
                 reference = parameter.new_tensor(mean)
                 total = total + (fisher * (parameter - reference).square()).sum()
-        return total * self.weight
+        return total * (self.weight / 2.0)
 
     def augment_loss(self, loss: Any, context: Any) -> Any:
         if context.task_index == 0 or not self.states:
@@ -57,7 +58,11 @@ class EwcStrategy(NoOpStrategy):
         return {
             "weight": self.weight,
             "states": [
-                {"means": state.means, "fisher": state.fisher}
+                {
+                    "means": state.means,
+                    "fisher": state.fisher,
+                    "sample_count": state.sample_count,
+                }
                 for state in self.states
             ],
         }
@@ -66,8 +71,18 @@ class EwcStrategy(NoOpStrategy):
         self.weight = float(state["weight"])
         if "states" in state:
             self.states = [
-                EwcState(dict(item["means"]), dict(item["fisher"]))
+                EwcState(
+                    dict(item["means"]),
+                    dict(item["fisher"]),
+                    int(item.get("sample_count", 0)),
+                )
                 for item in state["states"]
             ]
         else:
-            self.states = [EwcState(dict(state["means"]), dict(state["fisher"]))]
+            self.states = [
+                EwcState(
+                    dict(state["means"]),
+                    dict(state["fisher"]),
+                    int(state.get("sample_count", 0)),
+                )
+            ]

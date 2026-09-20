@@ -1,0 +1,7 @@
+name: olora_wrp_only
+rank: 8
+alpha: 32
+dropout: 0.1
+target_modules: [q_proj, v_proj]
+orthogonality_weight: 0.5
+tau: 0.93

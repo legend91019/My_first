@@ -1,0 +1,8 @@
+name: inflora
+rank: 8
+alpha: 16
+dropout: 0.05
+target_modules: [q_proj, v_proj]
+inflora_lambda_start: 0.95
+inflora_lambda_end: 0.97
+inflora_feature_samples: 256

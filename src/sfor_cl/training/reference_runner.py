@@ -69,6 +69,8 @@ def _evaluate_reference(
         test_rows[task.name],
         config.evaluation.max_new_tokens,
         config.evaluation.batch_size,
+        config.evaluation.decoding,
+        config.benchmark.prompt_template,
     )
     for record in records:
         record["parse_failures_in_task"] = failures
@@ -106,7 +108,7 @@ def run_reference_experiment(config: RootConfig) -> int:
                 config.model, config.method, config.trainer.precision
             )
             if train_loaders is None or test_rows is None:
-                train_loaders, test_rows = _load_splits(config, tokenizer)
+                train_loaders, test_rows, _ = _load_splits(config, tokenizer)
             steps = _train_reference(model, train_loaders[task_name], config)
             scores[task_index] = _evaluate_reference(
                 model,
@@ -135,7 +137,7 @@ def run_reference_experiment(config: RootConfig) -> int:
         model, tokenizer = load_model_and_tokenizer(
             config.model, config.method, config.trainer.precision
         )
-        train_loaders, test_rows = _load_splits(config, tokenizer)
+        train_loaders, test_rows, _ = _load_splits(config, tokenizer)
         combined = ConcatDataset([train_loaders[task].dataset for task in tasks])
         generator = torch.Generator().manual_seed(config.seed)
         loader = DataLoader(

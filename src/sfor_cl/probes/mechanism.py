@@ -51,9 +51,7 @@ def low_rank_delta_norm(
     old_b = _finite_matrix(previous_b, "previous B")
     if current_b.shape[0] != old_b.shape[0] or current_a.shape[1] != old_a.shape[1]:
         raise ValueError("current and previous LoRA maps must share output/input sizes")
-    left = np.concatenate(
-        (current_b * scaling, -old_b * previous_scaling), axis=1
-    )
+    left = np.concatenate((current_b * scaling, -old_b * previous_scaling), axis=1)
     right = np.concatenate((current_a, old_a), axis=0)
     return low_rank_map_norm(right, left)
 

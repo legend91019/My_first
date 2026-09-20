@@ -4,6 +4,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from sfor_cl.methods.base import NoOpStrategy
 from sfor_cl.models.adapters import iter_peft_lora_handles
 from sfor_cl.subspaces.projectors import project_right
 from sfor_cl.subspaces.statistics import wrp_update
@@ -34,7 +35,7 @@ class SforLayerState:
             raise RuntimeError("SFOR B changed after Task 1")
 
 
-class SforStrategy:
+class SforStrategy(NoOpStrategy):
     protects_b = True
     projects_a = True
     applies_wrp = True
@@ -92,7 +93,7 @@ class SforStrategy:
     def project_gradients(self, context: Any) -> None:
         if context.task_index == 0:
             return
-        if not self.freeze_b or not self.gradient_projection:
+        if not self.gradient_projection:
             return
         for handle in self._handles(context):
             if handle.a.grad is None:
@@ -148,7 +149,9 @@ class SforStrategy:
         for handle in self._handles(context):
             if task_index == 0:
                 self._frozen_b[handle.name] = handle.b.detach().cpu().clone()
-            elif not handle.b.detach().cpu().equal(self._frozen_b[handle.name]):
+            elif self.freeze_b and not handle.b.detach().cpu().equal(
+                self._frozen_b[handle.name]
+            ):
                 raise RuntimeError(f"SFOR B changed after Task 1 in {handle.name}")
 
     def state_dict(self) -> dict[str, Any]:

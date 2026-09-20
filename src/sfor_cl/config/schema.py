@@ -16,6 +16,7 @@ class TaskConfig:
     metric: str = "class_accuracy"
     train_samples: int = 2_000
     test_samples: int = 500
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +31,7 @@ class BenchmarkConfig:
     )
     split_seed: int = 42
     order: str = "canonical"
+    prompt_template: str = "default"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,13 +52,24 @@ class MethodConfig:
     orthogonality_weight: float = 0.5
     n_lora_l1_weight: float = 1e-5
     ewc_lambda: float = 1000.0
-    fisher_samples: int = 200
+    fisher_samples: int = 100
     replay_capacity: int = 500
+    replay_fraction: float = 0.05
     lwf_temperature: float = 2.0
     lwf_weight: float = 1.0
     svd_minimum_retention_ratio: float = 0.1
     svd_target_retention_ratio: float = 0.8
     svd_sample_budget: int = 128
+    sd_gate_initial: float = 0.8
+    inflora_lambda_start: float = 0.95
+    inflora_lambda_end: float = 0.97
+    inflora_feature_samples: int = 256
+    cl_lora_temperature: float = 2.0
+    cl_lora_kd_weight: float = 5.0
+    cl_lora_specific_orthogonality_weight: float = 1e-4
+    gorp_energy: float = 0.95
+    bsr_effective_weight: float = 1.0
+    bsr_wide_max_k: int = 64
     svd_target_modules: tuple[str, ...] = (
         "q_proj",
         "k_proj",
@@ -80,6 +93,7 @@ class TrainerConfig:
     weight_decay: float = 0.0
     precision: str = "bf16"
     scheduler: str = "linear"
+    max_input_length: int = 1024
 
     @property
     def effective_batch_size(self) -> int:
@@ -91,6 +105,7 @@ class EvaluationConfig:
     max_new_tokens: int = 128
     batch_size: int = 8
     save_predictions: bool = True
+    decoding: str = "free_greedy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +121,9 @@ class ProbeConfig:
     representation_drift: bool = True
     projection_energy: bool = True
     fisher_quadratic: bool = False
+    analysis_seed: int = 1729
+    batch_size: int = 2
+    trace_task_index: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +133,20 @@ class ExperimentConfig:
     cell_id: str = ""
     paper_run: bool = True
     output_root: str = "runs"
+    selection_mode: str = ""
+    selection_candidate_id: str = ""
+    selection_config_hash: str = ""
+    validation_split_hash: str = ""
+    selection_lock_hash: str = ""
+    protocol_hash: str = ""
+    asset_manifest_hash: str = ""
+    deployment_commit: str = ""
+    deployment_tree: str = ""
+    deployment_archive_sha256: str = ""
+    max_tasks: int | None = None
+    stage_evaluation: bool = True
+    train_sample_cap: int | None = None
+    test_sample_cap: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

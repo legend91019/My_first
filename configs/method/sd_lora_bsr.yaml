@@ -1,0 +1,7 @@
+name: sd_lora_bsr
+rank: 8
+alpha: 16
+dropout: 0.05
+target_modules: [q_proj, v_proj]
+sd_gate_initial: 0.8
+tau: 0.93
