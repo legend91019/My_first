@@ -201,9 +201,7 @@ def validation_split_metadata(
         "split_hash": digest,
         "split_seed": seed,
         "holdout_fraction": fraction,
-        "tasks": {
-            name: {"count": len(indices)} for name, indices in task_indices
-        },
+        "tasks": {name: {"count": len(indices)} for name, indices in task_indices},
     }
 
 
@@ -245,9 +243,7 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def build_validation_selection_lock(
-    runs_root: Path, lock_path: Path
-) -> dict[str, Any]:
+def build_validation_selection_lock(runs_root: Path, lock_path: Path) -> dict[str, Any]:
     records: dict[str, list[CandidateResult]] = {
         method: [] for method in VALIDATION_GRIDS
     }
@@ -332,9 +328,7 @@ def build_validation_selection_lock(
             for candidate in sorted(
                 records[method], key=lambda item: item.candidate_id
             ):
-                candidate_source = candidate_metadata[
-                    (method, candidate.config_hash)
-                ]
+                candidate_source = candidate_metadata[(method, candidate.config_hash)]
                 candidates.append(
                     {
                         "candidate_id": candidate.candidate_id,
@@ -376,9 +370,7 @@ def build_validation_selection_lock(
                 "overrides": [],
                 "resolved_method_config_hash": fixed_hash,
                 "source_run_id": "",
-                "source_deployment_identity": shared_contract[
-                    "deployment_identity"
-                ],
+                "source_deployment_identity": shared_contract["deployment_identity"],
             }
     lock = {
         "schema_version": 3,
@@ -507,9 +499,7 @@ def _shared_config(
             key: ("adamw" if key == "optimizer" else trainer.get(key))
             for key in _SHARED_TRAINER_CONFIG
         },
-        "evaluation": {
-            key: evaluation.get(key) for key in _SHARED_EVALUATION_CONFIG
-        },
+        "evaluation": {key: evaluation.get(key) for key in _SHARED_EVALUATION_CONFIG},
     }
 
 
@@ -552,9 +542,7 @@ def _verify_deployment_payload(root: Path, payload: dict[str, Any]) -> None:
         raise ValueError("deployment tracked file manifest is missing")
     expected_manifest_hash = payload.get("tracked_file_manifest_sha256")
     actual_manifest_hash = sha256(
-        json.dumps(
-            tracked_files, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        json.dumps(tracked_files, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     if (
         not _is_sha256(expected_manifest_hash)
@@ -571,8 +559,10 @@ def _verify_deployment_payload(root: Path, payload: dict[str, Any]) -> None:
             raise ValueError("deployment tracked file path is invalid or duplicated")
         seen.add(relative)
         portable = PurePosixPath(relative)
-        if portable.is_absolute() or not portable.parts or any(
-            part in {"", ".", ".."} for part in portable.parts
+        if (
+            portable.is_absolute()
+            or not portable.parts
+            or any(part in {"", ".", ".."} for part in portable.parts)
         ):
             raise ValueError("deployment tracked file path is unsafe")
         target = resolved_root.joinpath(*portable.parts).resolve()
@@ -608,9 +598,7 @@ def apply_deployment_identity(
         "experiment.deployment_archive_sha256="
         + json.dumps(identity["archive_sha256"]),
     )
-    return tuple(
-        replace(cell, overrides=cell.overrides + overrides) for cell in cells
-    )
+    return tuple(replace(cell, overrides=cell.overrides + overrides) for cell in cells)
 
 
 def _validated_lock(
@@ -626,9 +614,7 @@ def _validated_lock(
         raise ValueError("selection lock must use schema 3")
     if lock.get("excluded_methods") != EXCLUDED_MAIN_METHODS:
         raise ValueError("selection lock excluded methods differ")
-    if not isinstance(methods, dict) or set(methods) != set(
-        MAIN_SELECTION_METHODS
-    ):
+    if not isinstance(methods, dict) or set(methods) != set(MAIN_SELECTION_METHODS):
         raise ValueError(
             "selection lock must contain all "
             f"{len(MAIN_SELECTION_METHODS)} approved methods"
@@ -649,10 +635,9 @@ def _validated_lock(
     if not _is_sha256(lock.get("asset_manifest_hash")):
         raise ValueError("selection lock asset hash is invalid")
     validation_split = lock.get("validation_split")
-    if (
-        not isinstance(validation_split, dict)
-        or validation_split.get("split_hash") != lock.get("validation_split_hash")
-    ):
+    if not isinstance(validation_split, dict) or validation_split.get(
+        "split_hash"
+    ) != lock.get("validation_split_hash"):
         raise ValueError("selection lock validation split contract is invalid")
     expected_contract_hash = config_hash(
         {
@@ -670,10 +655,9 @@ def _validated_lock(
     }
     if lock.get("validation_axes") != _SELECTION_AXES:
         raise ValueError("selection lock validation axes differ")
-    if (
-        lock.get("shared_config") != expected_shared
-        or lock.get("shared_config_hash") != config_hash(expected_shared)
-    ):
+    if lock.get("shared_config") != expected_shared or lock.get(
+        "shared_config_hash"
+    ) != config_hash(expected_shared):
         raise ValueError("selection lock shared config differs")
     split_hash = lock.get("validation_split_hash")
     if not isinstance(split_hash, str) or not split_hash:
@@ -700,9 +684,7 @@ def _validated_lock(
             )
             if entry.get("overrides") != expected:
                 raise ValueError(f"selected overrides are not canonical for {method}")
-            _validate_candidate_evidence(
-                method, entry, split_hash, deployment_identity
-            )
+            _validate_candidate_evidence(method, entry, split_hash, deployment_identity)
         elif entry.get("overrides") != []:
             raise ValueError(f"fixed-official method {method} cannot have overrides")
         else:
@@ -832,9 +814,7 @@ def _validate_target_cells(
         entry = lock["methods"].get(cell.method)
         if not isinstance(entry, dict):
             raise ValueError(f"main cell method is absent from lock: {cell.method}")
-        selected = replace(
-            cell, overrides=cell.overrides + tuple(entry["overrides"])
-        )
+        selected = replace(cell, overrides=cell.overrides + tuple(entry["overrides"]))
         selected_config = compose_paper_config(selected.command().split()[4:])
         for override in entry["overrides"]:
             field, raw_value = override.removeprefix("method.").split("=", 1)
@@ -842,11 +822,9 @@ def _validate_target_cells(
                 raise ValueError(
                     f"selected method override differs for {cell.method}.{field}"
                 )
-        if (
-            selected_config.experiment.variant != "fixed_total_rank"
-            and config_hash(asdict(selected_config.method))
-            != entry.get("resolved_method_config_hash")
-        ):
+        if selected_config.experiment.variant != "fixed_total_rank" and config_hash(
+            asdict(selected_config.method)
+        ) != entry.get("resolved_method_config_hash"):
             raise ValueError(f"selected method config differs for {cell.method}")
 
 
@@ -877,17 +855,14 @@ def apply_validation_selection_lock(
             "experiment.selection_lock_hash=" + json.dumps(lock_hash),
             "experiment.deployment_commit="
             + json.dumps(deployment_identity["commit_sha"]),
-            "experiment.deployment_tree="
-            + json.dumps(deployment_identity["tree_sha"]),
+            "experiment.deployment_tree=" + json.dumps(deployment_identity["tree_sha"]),
             "experiment.deployment_archive_sha256="
             + json.dumps(deployment_identity["archive_sha256"]),
         )
         selected.append(
             replace(
                 cell,
-                overrides=cell.overrides
-                + tuple(entry["overrides"])
-                + audit_overrides,
+                overrides=cell.overrides + tuple(entry["overrides"]) + audit_overrides,
             )
         )
     return tuple(selected)
@@ -900,14 +875,10 @@ def require_main_selection(config: "RootConfig") -> None:
     if method not in MAIN_SELECTION_METHODS:
         raise ValueError(f"{method} is not an approved main-table method")
     expected_mode = (
-        "fixed_official"
-        if method in FIXED_OFFICIAL_METHODS
-        else "validation_selected"
+        "fixed_official" if method in FIXED_OFFICIAL_METHODS else "validation_selected"
     )
     if config.experiment.selection_mode != expected_mode:
-        raise ValueError(
-            "main_outcomes requires an audited validation selection lock"
-        )
+        raise ValueError("main_outcomes requires an audited validation selection lock")
     if not config.experiment.validation_split_hash:
         raise ValueError("main_outcomes selection lock has no validation split hash")
     selected_hash = config.experiment.selection_config_hash
@@ -949,8 +920,10 @@ def _fixed_method_config_hash(method: str) -> str:
 
 
 def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(
-        character in "0123456789abcdef" for character in value.lower()
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value.lower())
     )
 
 

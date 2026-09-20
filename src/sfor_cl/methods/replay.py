@@ -80,9 +80,7 @@ class ReplayStrategy(NoOpStrategy):
 
     def load_state_dict(self, state: dict[str, Any]) -> None:
         memory_state = state.get("memory", state)
-        memory = ReplayMemory(
-            int(memory_state["capacity"]), int(memory_state["seed"])
-        )
+        memory = ReplayMemory(int(memory_state["capacity"]), int(memory_state["seed"]))
         memory.load_state_dict(memory_state)
         self.memory = memory
         self.fraction = float(state.get("fraction", 0.05))

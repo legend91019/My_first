@@ -2,7 +2,7 @@ import itertools
 import math
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from sfor_cl.runtime.experiments import PAPER_SEEDS, ExperimentCell
 from sfor_cl.runtime.manifest import atomic_json, config_hash
@@ -79,8 +79,7 @@ def _validated_weights(selected_weights: dict[str, float]) -> dict[str, float]:
     allowed = set(_WEIGHTS)
     result = {method: float(selected_weights[method]) for method in BOD_METHODS}
     if any(
-        not math.isfinite(value) or value not in allowed
-        for value in result.values()
+        not math.isfinite(value) or value not in allowed for value in result.values()
     ):
         raise ValueError("selected BSR weight is outside the frozen candidate grid")
     return result
@@ -184,9 +183,9 @@ def build_bod_selection_lock(
                 )
             if record.deployment_identity != deployment:
                 raise ValueError("BOD validation candidates use mixed deployments")
-        winner = sorted(
-            candidates, key=lambda item: (-item.score, item.candidate_id)
-        )[0]
+        winner = sorted(candidates, key=lambda item: (-item.score, item.candidate_id))[
+            0
+        ]
         selected_weight = BOD_VALIDATION_GRIDS[method][int(winner.candidate_id)][
             "bsr_effective_weight"
         ]
@@ -302,8 +301,7 @@ def apply_bod_selection_lock(
             f"experiment.asset_manifest_hash={lock['asset_manifest_hash']}",
             f"experiment.deployment_commit={deployment['commit_sha']}",
             f"experiment.deployment_tree={deployment['tree_sha']}",
-            "experiment.deployment_archive_sha256="
-            f"{deployment['archive_sha256']}",
+            f"experiment.deployment_archive_sha256={deployment['archive_sha256']}",
         )
         result.append(replace(cell, overrides=overrides))
     return tuple(result)
@@ -331,4 +329,4 @@ def _deployment_key(identity: Any) -> tuple[str, str, str]:
             int(value, 16)
         except ValueError as exc:
             raise ValueError("BOD deployment identity is invalid") from exc
-    return commit, tree, archive
+    return cast(str, commit), cast(str, tree), cast(str, archive)

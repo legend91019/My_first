@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 from sfor_cl.runtime.experiments import PAPER_SEEDS, ExperimentCell
 from sfor_cl.runtime.revision_experiments import expand_revision_recipe
@@ -144,7 +144,7 @@ def _select_cells(
     )
 
 
-def _assert_axis(name: str, declared: tuple[object, ...], actual: set[object]) -> None:
+def _assert_axis(name: str, declared: tuple[object, ...], actual: set[Any]) -> None:
     if declared and set(declared) != actual:
         raise ValueError(
             f"recipe slice {name!r} does not realize its declared values: "
@@ -163,7 +163,8 @@ def _audit_slice(spec: RecipeSlice) -> RecipeAudit:
         raise ValueError(f"recipe slice {spec.recipe!r} selected no cells")
     if len({cell.cell_id for cell in cells}) != len(cells):
         raise ValueError(f"recipe slice {spec.recipe!r} contains duplicate cells")
-    if any(cell.seed not in PAPER_SEEDS for cell in cells):
+    cell_seeds = tuple(cell.seed for cell in cells)
+    if any(seed is None or seed not in PAPER_SEEDS for seed in cell_seeds):
         raise ValueError(f"recipe slice {spec.recipe!r} contains an unexpected seed")
     if any(seed not in PAPER_SEEDS for seed in spec.seeds):
         raise ValueError(f"recipe slice {spec.recipe!r} declares an unexpected seed")
@@ -172,12 +173,12 @@ def _audit_slice(spec: RecipeSlice) -> RecipeAudit:
         _assert_axis(spec.recipe, (spec.benchmark,), {cell.benchmark for cell in cells})
     _assert_axis(spec.recipe, tuple(spec.methods), {cell.method for cell in cells})
     _assert_axis(spec.recipe, tuple(spec.orders), {cell.order for cell in cells})
-    _assert_axis(spec.recipe, tuple(spec.seeds), {cell.seed for cell in cells})
+    realized_seeds = {seed for seed in cell_seeds if seed is not None}
+    _assert_axis(spec.recipe, tuple(spec.seeds), realized_seeds)
     if spec.recipe == "second_backbone_order1_v2":
         for cell in cells:
-            if (
-                "model.quantization=none" not in cell.overrides
-                or any(item == "model.quantization=4bit" for item in cell.overrides)
+            if "model.quantization=none" not in cell.overrides or any(
+                item == "model.quantization=4bit" for item in cell.overrides
             ):
                 raise ValueError("second backbone must remain explicitly unquantized")
     return RecipeAudit(
@@ -187,7 +188,7 @@ def _audit_slice(spec: RecipeSlice) -> RecipeAudit:
         benchmarks=tuple(sorted({cell.benchmark for cell in cells})),
         methods=tuple(sorted({cell.method for cell in cells})),
         orders=tuple(sorted({cell.order for cell in cells})),
-        seeds=tuple(sorted({int(cell.seed) for cell in cells})),
+        seeds=tuple(sorted(realized_seeds)),
     )
 
 

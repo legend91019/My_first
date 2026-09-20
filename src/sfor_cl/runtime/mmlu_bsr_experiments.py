@@ -3,8 +3,7 @@
 import json
 from pathlib import Path
 
-from sfor_cl.runtime.mmlu_experiments import MMLUCheckpoint, MMLU_SEEDS
-
+from sfor_cl.runtime.mmlu_experiments import MMLU_SEEDS, MMLUCheckpoint
 
 MMLU_BSR_METHODS: tuple[str, ...] = ("olora_bsr", "projected_lora_bsr")
 MMLU_BSR_SEEDS: tuple[int, ...] = MMLU_SEEDS
@@ -58,7 +57,9 @@ def discover_bsr_mmlu_checkpoints(source_root: Path) -> tuple[MMLUCheckpoint, ..
     if missing:
         method, seed = sorted(missing)[0]
         raise ValueError(f"missing final checkpoint for {method}, seed {seed}")
-    return tuple(found[(method, seed)] for method in MMLU_BSR_METHODS for seed in MMLU_BSR_SEEDS)
+    return tuple(
+        found[(method, seed)] for method in MMLU_BSR_METHODS for seed in MMLU_BSR_SEEDS
+    )
 
 
 def discover_hard_protection_mmlu_checkpoints(

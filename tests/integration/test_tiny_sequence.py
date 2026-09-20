@@ -30,7 +30,9 @@ class TinySequenceArtifactTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "config"):
                 store.assert_resumable({"experiment": "different", "seed": 42})
 
-    def test_finalize_can_record_training_complete_without_claiming_evaluation(self) -> None:
+    def test_finalize_can_record_training_complete_without_claiming_evaluation(
+        self,
+    ) -> None:
         config = {"experiment": "deferred", "seed": 42}
         with tempfile.TemporaryDirectory() as directory:
             store = RunStore(Path(directory), stable_run_id(config), config)

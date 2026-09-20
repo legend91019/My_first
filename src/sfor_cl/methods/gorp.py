@@ -277,11 +277,8 @@ class GorpStrategy(NoOpStrategy):
                 "ranks": selected,
             }
         )
-        context.method_data["gorp_trainable_parameters"][
-            "rep_mats_bytes"
-        ] = sum(
-            matrix.numel() * matrix.element_size()
-            for matrix in self.rep_mats.values()
+        context.method_data["gorp_trainable_parameters"]["rep_mats_bytes"] = sum(
+            matrix.numel() * matrix.element_size() for matrix in self.rep_mats.values()
         )
         self.block_manager.remove_hooks()
 
@@ -313,14 +310,10 @@ def _accumulate_basis(moment: Any, existing: Any | None, energy: float) -> Any:
         update = basis_from_moment(values, energy).left
     except RuntimeError:
         return (
-            existing
-            if existing is not None
-            else values.new_zeros((values.shape[0], 0))
+            existing if existing is not None else values.new_zeros((values.shape[0], 0))
         )
     combined = (
-        update
-        if existing is None
-        else torch.cat((existing.to(update), update), dim=1)
+        update if existing is None else torch.cat((existing.to(update), update), dim=1)
     )
     return torch.linalg.qr(combined, mode="reduced").Q
 

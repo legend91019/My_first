@@ -169,9 +169,7 @@ class BsrStrategy:
                 if self.retract_initialization:
                     current = self._current_a(handle)
                     zero = torch.zeros_like(current)
-                    repaired, _, post = self._wrp(
-                        context, handle, zero, current
-                    )
+                    repaired, _, post = self._wrp(context, handle, zero, current)
                     current.copy_(repaired)
                     tolerance = 1e-5 * max(1.0, float(current.float().norm().item()))
                     if float(post.item()) > tolerance:
@@ -226,9 +224,7 @@ class BsrStrategy:
                 tolerance = 1e-5 * max(
                     1.0,
                     float(
-                        (current.float() - self._a_before[handle.name])
-                        .norm()
-                        .item()
+                        (current.float() - self._a_before[handle.name]).norm().item()
                     ),
                 )
                 if float(post.item()) > tolerance:
@@ -246,9 +242,7 @@ class BsrStrategy:
             collector = context.method_data.get("feature_collector")
             if collector is not None:
                 collector.remove_hooks()
-                subspaces = collector.subspaces(
-                    self.tau, self.k_min, self.max_k
-                )
+                subspaces = collector.subspaces(self.tau, self.k_min, self.max_k)
                 context.method_data["historical_subspaces"] = subspaces
                 context.method_data["historical_subspaces_task_index"] = (
                     context.task_index
@@ -317,9 +311,7 @@ class BsrStrategy:
                 )
                 self._core_cache[handle.name] = core
             validate = handle.name not in self._validated_cores
-            result = wrp_tensor_from_core(
-                before, raw, core, validate_core=validate
-            )
+            result = wrp_tensor_from_core(before, raw, core, validate_core=validate)
             self._validated_cores.add(handle.name)
             return result
         validate = handle.name not in self._validated_projectors

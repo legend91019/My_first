@@ -34,8 +34,7 @@ def effective_update_drift(
     if not math.isfinite(anchor.scaling) or anchor.scaling <= 0.0:
         raise ValueError("effective-update scaling must be finite and positive")
     if not all(
-        torch.isfinite(value).all()
-        for value in (a, b, wide_core, anchor.a, anchor.b)
+        torch.isfinite(value).all() for value in (a, b, wide_core, anchor.a, anchor.b)
     ):
         raise FloatingPointError("effective-update inputs contain NaN or Inf")
 
@@ -92,7 +91,9 @@ class EffectiveUpdateBsrStrategy:
         if mode not in {"shared", "task_block"}:
             raise ValueError("effective-update BSR mode must be shared or task_block")
         if not math.isfinite(lambda_eff) or lambda_eff < 0.0:
-            raise ValueError("effective-update BSR weight must be finite and non-negative")
+            raise ValueError(
+                "effective-update BSR weight must be finite and non-negative"
+            )
         if wide_max_k <= max_k:
             raise ValueError("effective-update BSR wide rank must exceed max_k")
         self.host = host
@@ -126,9 +127,7 @@ class EffectiveUpdateBsrStrategy:
         try:
             return context.method_data["historical_subspaces"][name]
         except KeyError as exc:
-            raise RuntimeError(
-                f"missing historical subspace for {name}"
-            ) from exc
+            raise RuntimeError(f"missing historical subspace for {name}") from exc
 
     def _projector(self, context: Any, handle: Any) -> Any:
         projector = self._subspace(context, handle.name).projector
@@ -186,8 +185,7 @@ class EffectiveUpdateBsrStrategy:
             self.anchors = {}
             return
         context.method_data["projectors"] = {
-            handle.name: self._projector(context, handle).cpu()
-            for handle in handles
+            handle.name: self._projector(context, handle).cpu() for handle in handles
         }
         if self.mode == "task_block" and self.retract_initialization:
             with torch.no_grad():
@@ -196,12 +194,11 @@ class EffectiveUpdateBsrStrategy:
                     zero = torch.zeros_like(current_a)
                     repaired, _, post = self._wrp(context, handle, zero, current_a)
                     current_a.copy_(repaired)
-                    tolerance = 1e-5 * max(
-                        1.0, float(current_a.float().norm().item())
-                    )
+                    tolerance = 1e-5 * max(1.0, float(current_a.float().norm().item()))
                     if float(post.item()) > tolerance:
                         raise RuntimeError(
-                            f"effective-update BSR initialization failed for {handle.name}"
+                            "effective-update BSR initialization failed for "
+                            f"{handle.name}"
                         )
         self.anchors = {}
         for handle in handles:
@@ -291,9 +288,7 @@ class EffectiveUpdateBsrStrategy:
                 tolerance = 1e-5 * max(
                     1.0,
                     float(
-                        (current_a.float() - self._a_before[handle.name])
-                        .norm()
-                        .item()
+                        (current_a.float() - self._a_before[handle.name]).norm().item()
                     ),
                 )
                 if float(post.item()) > tolerance:
@@ -363,12 +358,17 @@ class EffectiveUpdateBsrStrategy:
             raise ValueError(
                 "effective-update BSR checkpoint gradient-projection mode differs"
             )
-        if bool(state.get("retract_initialization", True)) != self.retract_initialization:
+        if (
+            bool(state.get("retract_initialization", True))
+            != self.retract_initialization
+        ):
             raise ValueError(
                 "effective-update BSR checkpoint initialization-retraction mode differs"
             )
         if bool(state.get("projects_a", self.projects_a)) != self.projects_a:
-            raise ValueError("effective-update BSR checkpoint A-projection mode differs")
+            raise ValueError(
+                "effective-update BSR checkpoint A-projection mode differs"
+            )
         self.anchors = dict(state.get("anchors", {}))
         self._a_before = dict(state.get("a_before", {}))
         self.last_wrp_violations = dict(state.get("last_wrp_violations", {}))
@@ -391,8 +391,6 @@ class EffectiveUpdateBsrStrategy:
     ) -> tuple[Any, Any, Any]:
         core = self._core(context, handle)
         validate = handle.name not in self._validated_cores
-        result = wrp_tensor_from_core(
-            before, raw, core, validate_core=validate
-        )
+        result = wrp_tensor_from_core(before, raw, core, validate_core=validate)
         self._validated_cores.add(handle.name)
         return result

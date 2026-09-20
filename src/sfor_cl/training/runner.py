@@ -383,9 +383,9 @@ def preflight_assets(config: RootConfig) -> None:
                 "missing prepared-data content lock; run "
                 "python data/build_content_lock.py"
             )
-        content_assets = json.loads(
-            content_lock.read_text(encoding="utf-8")
-        ).get("assets", {})
+        content_assets = json.loads(content_lock.read_text(encoding="utf-8")).get(
+            "assets", {}
+        )
         missing_content = [
             task.name
             for task in config.benchmark.tasks
@@ -431,14 +431,12 @@ class _TokenizedRows:
                 example.prompt,
                 self.tokenizer,
                 max_tokens=prompt_budget,
-                prompt_template=(
-                    self.prompt_template or OFFICIAL_PROMPT_QWEN_ENHANCED
-                ),
+                prompt_template=(self.prompt_template or OFFICIAL_PROMPT_QWEN_ENHANCED),
             )
         else:
-            prompt = self.tokenizer(
-                example.prompt, add_special_tokens=True
-            )["input_ids"]
+            prompt = self.tokenizer(example.prompt, add_special_tokens=True)[
+                "input_ids"
+            ]
             prompt = prompt[-prompt_budget:] if prompt_budget else []
         input_ids = prompt + target
         labels = [-100] * len(prompt) + target
@@ -499,6 +497,8 @@ def _load_splits(
             Path("data/content_lock.json").read_text(encoding="utf-8")
         )["assets"]
     for task_index, task in enumerate(config.benchmark.tasks):
+        train: Any
+        test: Any
         train_limit = min(
             task.train_samples,
             config.experiment.train_sample_cap or task.train_samples,
@@ -578,9 +578,7 @@ def _load_splits(
             collate_fn=_collate(tokenizer),
         )
     validation = (
-        validation_split_metadata(
-            tuple(validation_tasks), seed=42, fraction=0.1
-        )
+        validation_split_metadata(tuple(validation_tasks), seed=42, fraction=0.1)
         if validation_tasks
         else None
     )
@@ -636,9 +634,9 @@ def _label_token_paths(
     for label in labels:
         token_ids = tuple(
             int(token)
-            for token in tokenizer(
-                label + eos_token, add_special_tokens=False
-            )["input_ids"]
+            for token in tokenizer(label + eos_token, add_special_tokens=False)[
+                "input_ids"
+            ]
         )
         if not token_ids or token_ids[-1] != int(eos_token_id):
             raise ValueError(f"label path does not terminate in EOS: {label!r}")
@@ -722,9 +720,7 @@ def _build_mechanism_probe(
     return selected, batches, _label_token_paths(tokenizer, task.labels), manifest
 
 
-def _prefix_constraint(
-    paths: tuple[tuple[int, ...], ...], prompt_width: int
-) -> Any:
+def _prefix_constraint(paths: tuple[tuple[int, ...], ...], prompt_width: int) -> Any:
     eos_token_id = paths[0][-1]
 
     def allowed_tokens(batch_id: int, input_ids: Any) -> list[int]:
@@ -951,9 +947,7 @@ def run_experiment(config: RootConfig) -> int:
                 },
                 "evaluation_decoding": config.evaluation.decoding,
                 "prompt_template": config.benchmark.prompt_template,
-                "metrics": {
-                    task.name: task.metric for task in config.benchmark.tasks
-                },
+                "metrics": {task.name: task.metric for task in config.benchmark.tasks},
             },
         }
     )
@@ -1004,9 +998,7 @@ def run_experiment(config: RootConfig) -> int:
     trace_probe_rows: list[dict[str, Any]] = []
     if trace_enabled:
         if tasks[:2] != ("dbpedia", "amazon"):
-            raise RuntimeError(
-                "mechanism trace requires Order-1 DBpedia then Amazon"
-            )
+            raise RuntimeError("mechanism trace requires Order-1 DBpedia then Amazon")
         if config.probe.anchor_samples != config.probe.logit_anchor_samples:
             raise RuntimeError(
                 "mechanism trace requires one shared factor/logit probe size"
@@ -1067,10 +1059,7 @@ def run_experiment(config: RootConfig) -> int:
         ]
     if trace_controller is not None and resume.next_task_index > 0:
         anchor_path = (
-            store.root
-            / "stages"
-            / "stage_01"
-            / "mechanism_anchor.safetensors"
+            store.root / "stages" / "stage_01" / "mechanism_anchor.safetensors"
         )
         if not anchor_path.is_file():
             raise RuntimeError("resumed mechanism run has no Task-1 compact anchor")
@@ -1207,9 +1196,7 @@ def run_experiment(config: RootConfig) -> int:
     def save_stage(context: Any) -> None:
         handles = list(iter_peft_lora_handles(model))
         losses = context.method_data.get("task_losses", [])
-        loss_components = {
-            "ce": float(sum(losses) / len(losses)) if losses else 0.0
-        }
+        loss_components = {"ce": float(sum(losses) / len(losses)) if losses else 0.0}
         if config.method.name == "lwf":
             start = int(context.method_data.get("task_lwf_diagnostics_start", 0))
             diagnostics = context.method_data.get("lwf_diagnostics", [])[start:]
@@ -1245,17 +1232,14 @@ def run_experiment(config: RootConfig) -> int:
                 "gorp_full_rank_parameters": int(trainable.get("full_rank", 0)),
                 "gorp_low_rank_parameters": int(trainable.get("low_rank", 0)),
                 "gorp_svd_seconds": float(latest_svd.get("duration_seconds", 0.0)),
-                "gorp_peak_matrix_elements": int(
-                    latest_svd.get("peak_elements", 0)
-                ),
+                "gorp_peak_matrix_elements": int(latest_svd.get("peak_elements", 0)),
                 "gorp_svd_shapes": list(latest_svd.get("shapes", [])),
                 "gorp_svd_ranks": dict(latest_svd.get("ranks", {})),
             }
         elif inflora_svd:
             method_resources = {
                 "inflora_svd_seconds": sum(
-                    float(item.get("duration_seconds", 0.0))
-                    for item in inflora_svd
+                    float(item.get("duration_seconds", 0.0)) for item in inflora_svd
                 ),
                 "inflora_svd_shapes": [
                     dict(item.get("matrix_shapes", {})) for item in inflora_svd
@@ -1266,17 +1250,13 @@ def run_experiment(config: RootConfig) -> int:
             }
         elif feature_svd:
             method_resources = {
-                "feature_svd_seconds": float(
-                    feature_svd.get("duration_seconds", 0.0)
-                ),
+                "feature_svd_seconds": float(feature_svd.get("duration_seconds", 0.0)),
                 "feature_svd_peak_matrix_elements": int(
                     feature_svd.get("peak_elements", 0)
                 ),
                 "feature_svd_shapes": dict(feature_svd.get("shapes", {})),
                 "feature_svd_ranks": dict(feature_svd.get("ranks", {})),
-                "feature_svd_wide_ranks": dict(
-                    feature_svd.get("wide_ranks", {})
-                ),
+                "feature_svd_wide_ranks": dict(feature_svd.get("wide_ranks", {})),
             }
         method_resources["optimizer_state_bytes"] = _optimizer_state_bytes(
             context.optimizer
@@ -1372,9 +1352,7 @@ def run_experiment(config: RootConfig) -> int:
             model.save_pretrained(stage / "adapter")
             save_torch_checkpoint(stage / "training_state.pt", checkpoint)
             if trace_controller is not None and context.task_index == 0:
-                trace_controller.save_anchor(
-                    stage / "mechanism_anchor.safetensors"
-                )
+                trace_controller.save_anchor(stage / "mechanism_anchor.safetensors")
 
         store.write_stage(
             context.task_index,
@@ -1422,11 +1400,15 @@ def run_experiment(config: RootConfig) -> int:
                 / f"stage_{context.task_index + 1:02d}_{name}.jsonl",
                 records,
             )
-            if config.probe.enabled and not trace_enabled and (
-                config.probe.logits_kl
-                or config.probe.representation_drift
-                or config.probe.output_perturbation
-                or config.probe.projection_energy
+            if (
+                config.probe.enabled
+                and not trace_enabled
+                and (
+                    config.probe.logits_kl
+                    or config.probe.representation_drift
+                    or config.probe.output_perturbation
+                    or config.probe.projection_energy
+                )
             ):
                 anchor_rows = list(test_rows[name])[: config.probe.logit_anchor_samples]
                 examples = [
@@ -1648,14 +1630,10 @@ def run_experiment(config: RootConfig) -> int:
             gauge_normalized=config.probe.gauge_normalization,
             delta_ba_norm=math.sqrt(delta_ba_norm_squared),
             task_delta_ba_norm=math.sqrt(task_delta_ba_norm_squared),
-            endpoint=(
-                context.task_optimizer_step == context.planned_task_steps
-            ),
+            endpoint=(context.task_optimizer_step == context.planned_task_steps),
             task_optimizer_step=context.task_optimizer_step,
             endpoint_effective_drift_norm=math.sqrt(task_delta_ba_norm_squared),
-            endpoint_old_subspace_drift_norm=(
-                math.sqrt(blocked_delta_squared)
-            ),
+            endpoint_old_subspace_drift_norm=(math.sqrt(blocked_delta_squared)),
             output_perturbation_norm=math.sqrt(
                 output_perturbation_squared / max(output_anchor_count, 1)
             ),
@@ -1688,9 +1666,7 @@ def run_experiment(config: RootConfig) -> int:
         evaluate_stage=evaluate_stage,
         probe_step=probe_step,
         task_started=(
-            trace_controller.on_task_started
-            if trace_controller is not None
-            else None
+            trace_controller.on_task_started if trace_controller is not None else None
         ),
         after_backward=lambda context: (
             context.method_data["feature_collector"].set_attention_mask(None)

@@ -55,7 +55,7 @@ def completed_cell_ids(
                 overrides = _replace_override(
                     overrides,
                     "experiment.output_root",
-                    f"experiment.output_root={output_root.as_posix()}"
+                    f"experiment.output_root={output_root.as_posix()}",
                 )
             expected[cell.cell_id] = asdict(compose_paper_config(overrides))
     for manifest_path in runs_root.glob("*/manifest.json"):
@@ -97,8 +97,7 @@ def _has_complete_artifacts(
 ) -> bool:
     experiment = config.get("experiment", {})
     deferred = (
-        isinstance(experiment, dict)
-        and experiment.get("stage_evaluation") is False
+        isinstance(experiment, dict) and experiment.get("stage_evaluation") is False
     )
     if status not in ({"trained", "complete"} if deferred else {"complete"}):
         return False

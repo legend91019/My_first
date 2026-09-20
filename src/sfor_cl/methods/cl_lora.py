@@ -58,7 +58,9 @@ def answer_token_hidden_mse(
     return (student.float() - teacher.float()).square().sum(dim=-1).mean()
 
 
-class ClComponentBank(nn.Module):
+class ClComponentBank(nn.Module):  # type: ignore[misc]
+    current: Any | None
+
     def __init__(self, width: int) -> None:
         super().__init__()
         if width <= 0:
@@ -119,7 +121,7 @@ class ClComponentBank(nn.Module):
         }
 
 
-class _SpecificController(nn.Module):
+class _SpecificController(nn.Module):  # type: ignore[misc]
     def __init__(
         self,
         handle: PeftLoraHandle,
@@ -155,9 +157,10 @@ class _SpecificController(nn.Module):
         values = dropout.last_output.to(self.handle.a.dtype)
         dropout.last_output = None
         scale = float(self.handle.layer.scaling[self.handle.adapter_name])
-        default = functional.linear(
-            functional.linear(values, self.handle.a), self.handle.b
-        ) * scale
+        default = (
+            functional.linear(functional.linear(values, self.handle.a), self.handle.b)
+            * scale
+        )
         gates = list(bank.historical)
         spans = list(self.spans)
         if bank.current is not None and not bank.teacher_components_only:
@@ -174,8 +177,8 @@ class _SpecificController(nn.Module):
                 self.handle.b[:, span.start : span.stop],
             )
             replacement = replacement + weight.to(block.dtype) * block
-        return output - default.to(output.dtype) + (replacement * scale).to(
-            output.dtype
+        return (
+            output - default.to(output.dtype) + (replacement * scale).to(output.dtype)
         )
 
 
@@ -274,8 +277,7 @@ class ClLoraStrategy(NoOpStrategy):
             if callback is None:
                 raise RuntimeError("CL-LoRA requires hidden feature distillation")
             handles = {
-                handle.name: handle
-                for handle in iter_peft_lora_handles(context.model)
+                handle.name: handle for handle in iter_peft_lora_handles(context.model)
             }
             general_parameter_names = {
                 id(handles[name].b): name for name in self.general_names

@@ -249,7 +249,7 @@ def compose_paper_config(overrides: list[str]) -> RootConfig:
             config,
             **{section_name: replace(section, **{field_name: _parse_scalar(value)})},
         )
-    permutations_by_benchmark = {
+    permutations_by_benchmark: dict[str, dict[str, tuple[int, ...]]] = {
         "classification_5": {
             "canonical": (0, 1, 2, 3, 4),
             "order_1": (0, 1, 2, 3, 4),

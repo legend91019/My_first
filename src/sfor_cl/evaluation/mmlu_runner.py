@@ -4,15 +4,15 @@ import json
 import os
 import time
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from sfor_cl.evaluation.mmlu import (
     MMLUExample,
     canonical_mmlu_prompt,
     infer_lora_rank,
 )
-
 
 _OPTION_LETTERS = ("A", "B", "C", "D")
 
@@ -83,7 +83,7 @@ def load_qwen3_8b(
         weights_path = adapter_path / "adapter_model.safetensors"
         config = json.loads(config_path.read_text(encoding="utf-8"))
         with safe_open(weights_path, framework="pt", device="cpu") as handle:
-            shapes = {key: tuple(handle.get_slice(key).get_shape()) for key in handle.keys()}
+            shapes = {key: tuple(handle.get_slice(key).get_shape()) for key in handle}
         actual_rank = infer_lora_rank(shapes)
         if bool(config.get("use_rslora", False)):
             raise ValueError("MMLU adapter loader does not support RS-LoRA scaling")
@@ -108,9 +108,10 @@ def load_qwen3_8b(
         result = set_peft_model_state_dict(model, state, adapter_name="default")
         missing_lora = [key for key in result.missing_keys if "lora_" in key]
         if missing_lora or result.unexpected_keys:
+            unexpected = result.unexpected_keys[:5]
             raise RuntimeError(
                 "adapter state mismatch: "
-                f"missing_lora={missing_lora[:5]}, unexpected={result.unexpected_keys[:5]}"
+                f"missing_lora={missing_lora[:5]}, unexpected={unexpected}"
             )
         load_audit = {
             "adapter": str(adapter_path),
@@ -152,49 +153,53 @@ def evaluate_mmlu_model(
     started = time.perf_counter()
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats(device)
-    with temporary.open("w", encoding="utf-8", newline="\n") as output:
-        with torch.inference_mode():
-            for offset in range(0, len(examples), batch_size):
-                batch = examples[offset : offset + batch_size]
-                prompts = [
-                    canonical_mmlu_prompt(item.subject, item.question, item.choices)
-                    for item in batch
-                ]
-                encoded = tokenizer(
-                    prompts,
-                    add_special_tokens=True,
-                    padding=True,
-                    return_tensors="pt",
-                )
-                encoded = {key: value.to(device) for key, value in encoded.items()}
-                result = model(**encoded, use_cache=False)
-                last_logits = result.logits[:, -1, :].float()
-                option_logits = last_logits[:, list(candidate_ids)]
-                normalizer = torch.logsumexp(last_logits, dim=-1, keepdim=True)
-                option_logprobs = option_logits - normalizer
-                selected = option_logits.argmax(dim=-1).tolist()
-                scores = option_logprobs.cpu().tolist()
-                for index, item in enumerate(batch):
-                    predicted = _OPTION_LETTERS[int(selected[index])]
-                    is_correct = predicted == item.answer
-                    correct_total += int(is_correct)
-                    subject_counts[item.subject][0] += int(is_correct)
-                    subject_counts[item.subject][1] += 1
-                    output.write(
-                        json.dumps(
-                            {
-                                "index": offset + index,
-                                "subject": item.subject,
-                                "gold": item.answer,
-                                "prediction": predicted,
-                                "correct": is_correct,
-                                "option_logprobs": dict(zip(_OPTION_LETTERS, scores[index])),
-                            },
-                            sort_keys=True,
-                        )
-                        + "\n"
+    with (
+        temporary.open("w", encoding="utf-8", newline="\n") as output,
+        torch.inference_mode(),
+    ):
+        for offset in range(0, len(examples), batch_size):
+            batch = examples[offset : offset + batch_size]
+            prompts = [
+                canonical_mmlu_prompt(item.subject, item.question, item.choices)
+                for item in batch
+            ]
+            encoded = tokenizer(
+                prompts,
+                add_special_tokens=True,
+                padding=True,
+                return_tensors="pt",
+            )
+            encoded = {key: value.to(device) for key, value in encoded.items()}
+            result = model(**encoded, use_cache=False)
+            last_logits = result.logits[:, -1, :].float()
+            option_logits = last_logits[:, list(candidate_ids)]
+            normalizer = torch.logsumexp(last_logits, dim=-1, keepdim=True)
+            option_logprobs = option_logits - normalizer
+            selected = option_logits.argmax(dim=-1).tolist()
+            scores = option_logprobs.cpu().tolist()
+            for index, item in enumerate(batch):
+                predicted = _OPTION_LETTERS[int(selected[index])]
+                is_correct = predicted == item.answer
+                correct_total += int(is_correct)
+                subject_counts[item.subject][0] += int(is_correct)
+                subject_counts[item.subject][1] += 1
+                output.write(
+                    json.dumps(
+                        {
+                            "index": offset + index,
+                            "subject": item.subject,
+                            "gold": item.answer,
+                            "prediction": predicted,
+                            "correct": is_correct,
+                            "option_logprobs": dict(
+                                zip(_OPTION_LETTERS, scores[index], strict=True)
+                            ),
+                        },
+                        sort_keys=True,
                     )
-                del result, last_logits, option_logits, normalizer, option_logprobs
+                    + "\n"
+                )
+            del result, last_logits, option_logits, normalizer, option_logprobs
     os.replace(temporary, predictions_path)
     elapsed = time.perf_counter() - started
     subject_metrics = {
@@ -220,5 +225,5 @@ def evaluate_mmlu_model(
         "wall_time_seconds": elapsed,
         "peak_allocated_bytes": peak_bytes,
         "batch_size": batch_size,
-        "candidate_token_ids": dict(zip(_OPTION_LETTERS, candidate_ids)),
+        "candidate_token_ids": dict(zip(_OPTION_LETTERS, candidate_ids, strict=True)),
     }

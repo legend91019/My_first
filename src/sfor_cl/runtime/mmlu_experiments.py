@@ -4,7 +4,6 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-
 MMLU_METHODS: tuple[str, ...] = (
     "seq_lora",
     "olora",
@@ -13,7 +12,9 @@ MMLU_METHODS: tuple[str, ...] = (
 )
 MMLU_SEEDS: tuple[int, ...] = (42, 2026, 38)
 MMLU_NAMESPACE = "mmlu_general_ability_v1"
-_EXPECTED_PAIRS = frozenset((method, seed) for method in MMLU_METHODS for seed in MMLU_SEEDS)
+_EXPECTED_PAIRS = frozenset(
+    (method, seed) for method in MMLU_METHODS for seed in MMLU_SEEDS
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +40,7 @@ def build_mmlu_jobs(checkpoints: tuple[MMLUCheckpoint, ...]) -> tuple[MMLUJob, .
         raise ValueError("MMLU checkpoints do not match the approved 4-by-3 grid")
     jobs = [MMLUJob("qwen3_8b_base-before_cl", None)]
     jobs.extend(
-        MMLUJob(f"{item.method}-order_1-s{item.seed}", item)
-        for item in checkpoints
+        MMLUJob(f"{item.method}-order_1-s{item.seed}", item) for item in checkpoints
     )
     return tuple(jobs)
 
@@ -106,7 +106,9 @@ def discover_mmlu_checkpoints(source_root: Path) -> tuple[MMLUCheckpoint, ...]:
     if unexpected:
         method, seed = sorted(unexpected)[0]
         raise ValueError(f"unexpected MMLU checkpoint for {method}, seed {seed}")
-    return tuple(found[(method, seed)] for method in MMLU_METHODS for seed in MMLU_SEEDS)
+    return tuple(
+        found[(method, seed)] for method in MMLU_METHODS for seed in MMLU_SEEDS
+    )
 
 
 def _read_json(path: Path) -> dict[str, object]:

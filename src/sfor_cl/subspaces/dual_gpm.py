@@ -49,18 +49,14 @@ def update_dual_gpm(
         raise ValueError("DualGPM features have zero energy")
     dimension = matrix.shape[1]
     if state is None:
-        state = DualGpmLayerState(
-            np.empty((dimension, 0), dtype=np.float32), "remove"
-        )
+        state = DualGpmLayerState(np.empty((dimension, 0), dtype=np.float32), "remove")
     if state.basis.shape[0] != dimension:
         raise ValueError("DualGPM feature dimension changed")
 
     routed = route_dual_gpm(state, matrix)
     routed_energy = float(np.square(routed).sum())
     protected_energy = max(0.0, total_energy - routed_energy)
-    selected = _directions_needed(
-        routed, protected_energy, total_energy, threshold
-    )
+    selected = _directions_needed(routed, protected_energy, total_energy, threshold)
 
     basis = state.basis.astype(np.float64)
     mode: Mode = state.mode
@@ -80,9 +76,7 @@ def update_dual_gpm(
 
 
 class DualGpmBank:
-    def __init__(
-        self, states: dict[str, DualGpmLayerState] | None = None
-    ) -> None:
+    def __init__(self, states: dict[str, DualGpmLayerState] | None = None) -> None:
         self.states = dict(states or {})
 
     def route_current(

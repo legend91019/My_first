@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 OFFICIAL_BENCHMARK_V1 = "official_cl_benchmark_v1"
 OFFICIAL_BENCHMARK_V2 = "official_cl_benchmark_v2"
@@ -146,7 +146,9 @@ def verify_official_asset(root: Path = OFFICIAL_DATA_ROOT) -> dict[str, Any]:
     manifest_path = root / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"missing official asset manifest: {manifest_path}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = cast(
+        dict[str, Any], json.loads(manifest_path.read_text(encoding="utf-8"))
+    )
     if manifest.get("benchmark") != OFFICIAL_ASSET_BENCHMARK:
         raise ValueError("official asset manifest benchmark name mismatch")
     if manifest.get("source_commit") != OFFICIAL_SOURCE_COMMIT:

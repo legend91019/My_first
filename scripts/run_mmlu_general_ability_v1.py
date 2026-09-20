@@ -25,7 +25,6 @@ from sfor_cl.runtime.mmlu_experiments import (
     read_deployment_identity,
 )
 
-
 SOURCE_URL = "https://people.eecs.berkeley.edu/~hendrycks/data.tar"
 SOURCE_COMMIT = "4450500f923c49f1fb1dd3d99108a0bd9717b660"
 EXPECTED_ARCHIVE_BYTES = 166_184_960
@@ -88,7 +87,9 @@ def _atomic_json(path: Path, value: object) -> None:
     os.replace(temporary, path)
 
 
-def _contract(job: Any, asset_manifest: dict[str, Any], code: dict[str, str]) -> dict[str, Any]:
+def _contract(
+    job: Any, asset_manifest: dict[str, Any], code: dict[str, str]
+) -> dict[str, Any]:
     checkpoint = job.checkpoint
     source: dict[str, Any]
     if checkpoint is None:

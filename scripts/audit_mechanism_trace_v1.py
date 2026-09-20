@@ -79,10 +79,16 @@ def audit_new_experiment_cells() -> dict[str, Any]:
             {config.experiment.max_tasks for config in configs[: len(mechanism)]}
         ),
         "ablation_max_tasks": sorted(
-            {config.experiment.max_tasks for config in configs[len(mechanism) : len(mechanism) + len(ablation)]}
+            {
+                config.experiment.max_tasks
+                for config in configs[len(mechanism) : len(mechanism) + len(ablation)]
+            }
         ),
         "olora_ablation_max_tasks": sorted(
-            {config.experiment.max_tasks for config in configs[len(mechanism) + len(ablation) :]}
+            {
+                config.experiment.max_tasks
+                for config in configs[len(mechanism) + len(ablation) :]
+            }
         ),
         "shared_protocol_hashes": sorted(
             {config_hash(_shared_protocol(config)) for config in configs}
@@ -103,7 +109,11 @@ def audit_new_experiment_cells() -> dict[str, Any]:
         raise RuntimeError("mechanism release has mixed shared protocols")
     if report["paper_excluded_methods_present"]:
         raise RuntimeError("paper-excluded method entered the new release")
-    if report["mechanism_max_tasks"] != [2] or report["ablation_max_tasks"] != [None] or report["olora_ablation_max_tasks"] != [None]:
+    if (
+        report["mechanism_max_tasks"] != [2]
+        or report["ablation_max_tasks"] != [None]
+        or report["olora_ablation_max_tasks"] != [None]
+    ):
         raise RuntimeError("mechanism/ablation task limits differ from the contract")
     if report["protocol_hashes"] != ["official_cl_benchmark_v3"]:
         raise RuntimeError("new release is not bound to faithful v3")

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from sfor_cl.methods.base import NoOpStrategy
 from sfor_cl.models.adapters import iter_peft_lora_handles
@@ -81,11 +81,14 @@ class OLoraStrategy(NoOpStrategy):
         }
 
     def load_state_dict(self, state: dict[str, object]) -> None:
-        self.weight = float(state["weight"])
-        self.base_rank = int(state["base_rank"])
-        self._historical_ranks = dict(state.get("historical_ranks", {}))
+        self.weight = float(cast(float, state["weight"]))
+        self.base_rank = int(cast(int, state["base_rank"]))
+        self._historical_ranks = dict(
+            cast(dict[str, int], state.get("historical_ranks", {}))
+        )
         spans: dict[str, list[BlockSpan]] = {}
-        for name, values in dict(state.get("block_spans", {})).items():
+        raw_spans = cast(dict[str, list[Any]], state.get("block_spans", {}))
+        for name, values in raw_spans.items():
             spans[name] = [
                 value
                 if isinstance(value, BlockSpan)
@@ -97,4 +100,8 @@ class OLoraStrategy(NoOpStrategy):
                 for value in values
             ]
         self.block_manager.spans = spans
-        self.block_manager.restore_history(state.get("block_history", {}))
+        history = cast(
+            dict[str, list[tuple[BlockSpan, Any, Any]]],
+            state.get("block_history", {}),
+        )
+        self.block_manager.restore_history(history)

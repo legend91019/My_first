@@ -40,9 +40,7 @@ def compact_runtime_state(runtime_state: dict[str, Any] | None) -> dict[str, Any
             "format": "historical_subspace_v1",
             "core": np.asarray(subspace.core, dtype=np.float32),
             "wide_core": np.asarray(subspace.wide_core, dtype=np.float32),
-            "singular_values": np.asarray(
-                subspace.singular_values, dtype=np.float32
-            ),
+            "singular_values": np.asarray(subspace.singular_values, dtype=np.float32),
             "k_layer": int(subspace.k_layer),
             "wide_rank": int(subspace.wide_rank),
             "projector": None,
@@ -72,9 +70,7 @@ def restore_runtime_state(runtime_state: dict[str, Any] | None) -> dict[str, Any
             core=core,
             wide_core=wide_core,
             projector=projector,
-            singular_values=np.asarray(
-                value["singular_values"], dtype=np.float32
-            ),
+            singular_values=np.asarray(value["singular_values"], dtype=np.float32),
             k_layer=int(value["k_layer"]),
             wide_rank=int(value["wide_rank"]),
         )

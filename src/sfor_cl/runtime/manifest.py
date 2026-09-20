@@ -156,9 +156,7 @@ class RunStore:
             assert match is not None
             stage_index = int(match.group(1)) - 1
             if stage_index != expected_index:
-                raise RuntimeError(
-                    f"stage sequence has a gap before {path.name}"
-                )
+                raise RuntimeError(f"stage sequence has a gap before {path.name}")
             stage_json = path / "stage.json"
             checkpoint = path / "training_state.pt"
             if (
@@ -171,14 +169,11 @@ class RunStore:
                 payload = json.loads(stage_json.read_text(encoding="utf-8"))
             except json.JSONDecodeError as exc:
                 raise RuntimeError(f"stage {path.name} has invalid stage.json") from exc
-            if (
-                payload.get("stage_index") != stage_index
-                or not isinstance(payload.get("task"), str)
+            if payload.get("stage_index") != stage_index or not isinstance(
+                payload.get("task"), str
             ):
                 raise RuntimeError(f"stage {path.name} has invalid stage metadata")
-            records.append(
-                StageRecord(stage_index, payload["task"], path, payload)
-            )
+            records.append(StageRecord(stage_index, payload["task"], path, payload))
         return tuple(records)
 
     def finalize(self, *, status: str = "complete") -> None:

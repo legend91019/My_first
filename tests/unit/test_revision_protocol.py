@@ -332,7 +332,9 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(counts["inc_lora"], 18)
         self.assertEqual(counts["mature_sfor"], 18)
 
-    def test_second_backbone_v2_is_the_frozen_unquantized_official_contract(self) -> None:
+    def test_second_backbone_v2_is_the_frozen_unquantized_official_contract(
+        self,
+    ) -> None:
         from sfor_cl.runtime.revision_experiments import expand_revision_recipe
 
         cells = expand_revision_recipe("second_backbone_order1_v2")
@@ -354,9 +356,7 @@ class RevisionProtocolTest(unittest.TestCase):
             self.assertEqual(config.evaluation.decoding, "free_greedy")
             self.assertEqual(config.experiment.stage_evaluation, True)
             self.assertEqual(cell.namespace, "revision")
-            self.assertEqual(
-                cell.variant, "mistral_unquantized_official_order1_v2"
-            )
+            self.assertEqual(cell.variant, "mistral_unquantized_official_order1_v2")
             self.assertEqual(
                 cell.artifacts, ("mistral_unquantized_official_order1_v2",)
             )
@@ -364,6 +364,7 @@ class RevisionProtocolTest(unittest.TestCase):
                 [task.name for task in config.benchmark.tasks],
                 ["dbpedia", "amazon", "yahoo", "agnews"],
             )
+
     def test_clean_olora_bsr_extension_is_one_seed_six_cell_cohort(self) -> None:
         cells = expand_revision_recipe("olora_bsr_clean_v1")
         self.assertEqual(len(cells), 6)
@@ -397,39 +398,55 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertTrue(all(cell.namespace == "revision" for cell in trace + ablation))
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
-    def test_olora_component_family_completion_is_isolated_six_cell_cohort(self) -> None:
+    def test_olora_component_family_completion_is_isolated_six_cell_cohort(
+        self,
+    ) -> None:
         cells = expand_revision_recipe("olora_component_family_trace_completion_v1")
 
         self.assertEqual(len(cells), 6)
         self.assertEqual({cell.method for cell in cells}, {"olora", "bod_olora"})
         self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
-        self.assertEqual({cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
         self.assertEqual({cell.order for cell in cells}, {"order_1"})
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
         self.assertEqual({cell.variant for cell in cells}, {"olora_component_trace_v1"})
-        self.assertTrue(all("experiment.max_tasks=2" in cell.overrides for cell in cells))
+        self.assertTrue(
+            all("experiment.max_tasks=2" in cell.overrides for cell in cells)
+        )
         self.assertTrue(all("method.alpha=32" in cell.overrides for cell in cells))
         self.assertTrue(all("method.dropout=0.1" in cell.overrides for cell in cells))
         self.assertEqual(len({cell.cell_id for cell in cells}), 6)
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
-    def test_olora_component_ablation_completion_is_isolated_six_cell_cohort(self) -> None:
+    def test_olora_component_ablation_completion_is_isolated_six_cell_cohort(
+        self,
+    ) -> None:
         cells = expand_revision_recipe("olora_component_ablation_completion_v1")
 
         self.assertEqual(len(cells), 6)
         self.assertEqual({cell.method for cell in cells}, {"olora", "bod_olora"})
         self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
-        self.assertEqual({cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
         self.assertEqual({cell.order for cell in cells}, {"order_1"})
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
-        self.assertEqual({cell.variant for cell in cells}, {"olora_component_ablation_v1"})
-        self.assertTrue(all("experiment.max_tasks=2" not in cell.overrides for cell in cells))
+        self.assertEqual(
+            {cell.variant for cell in cells}, {"olora_component_ablation_v1"}
+        )
+        self.assertTrue(
+            all("experiment.max_tasks=2" not in cell.overrides for cell in cells)
+        )
         self.assertTrue(all("method.alpha=32" in cell.overrides for cell in cells))
         self.assertTrue(all("method.dropout=0.1" in cell.overrides for cell in cells))
         self.assertEqual(len({cell.cell_id for cell in cells}), 6)
         self.assertEqual(len(expand_revision_recipe("main")), 270)
 
-    def test_olora_hard_protection_recipe_is_exactly_the_requested_twelve_cells(self) -> None:
+    def test_olora_hard_protection_recipe_is_exactly_the_requested_twelve_cells(
+        self,
+    ) -> None:
         cells = expand_revision_recipe("olora_hard_protection_v1")
 
         self.assertEqual(len(cells), 12)
@@ -439,8 +456,16 @@ class RevisionProtocolTest(unittest.TestCase):
             {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
         )
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
-        main = [cell for cell in cells if cell.variant == "hard_protection_main_completion_v1"]
-        nested = [cell for cell in cells if cell.variant == "hard_protection_nested_ablation_v1"]
+        main = [
+            cell
+            for cell in cells
+            if cell.variant == "hard_protection_main_completion_v1"
+        ]
+        nested = [
+            cell
+            for cell in cells
+            if cell.variant == "hard_protection_nested_ablation_v1"
+        ]
         self.assertEqual(len(main), 6)
         self.assertEqual({cell.method for cell in main}, {"olora_hard_only"})
         self.assertEqual({cell.order for cell in main}, {"order_2", "order_3"})
@@ -462,17 +487,23 @@ class RevisionProtocolTest(unittest.TestCase):
             self.assertEqual(config.trainer.precision, "bf16")
             self.assertEqual(config.trainer.scheduler, "constant")
 
-    def test_qwen3_mmlu_hard_training_is_exactly_three_deferred_order1_cells(self) -> None:
+    def test_qwen3_mmlu_hard_training_is_exactly_three_deferred_order1_cells(
+        self,
+    ) -> None:
         cells = expand_revision_recipe("qwen3_mmlu_hard_training_v1")
 
         self.assertEqual(len(cells), 3)
         self.assertEqual(len({cell.cell_id for cell in cells}), 3)
         self.assertEqual({cell.model for cell in cells}, {"qwen3_8b_base"})
-        self.assertEqual({cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"})
+        self.assertEqual(
+            {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
+        )
         self.assertEqual({cell.method for cell in cells}, {"olora_hard_only"})
         self.assertEqual({cell.order for cell in cells}, {"order_1"})
         self.assertEqual({cell.seed for cell in cells}, {42, 2026, 38})
-        self.assertEqual({cell.variant for cell in cells}, {"qwen3_mmlu_hard_training_v1"})
+        self.assertEqual(
+            {cell.variant for cell in cells}, {"qwen3_mmlu_hard_training_v1"}
+        )
         for cell in cells:
             self.assertNotIn("/root/" + "autodl-tmp", cell.command())
             self.assertNotIn("/diskd/", cell.command())
@@ -516,9 +547,7 @@ class RevisionProtocolTest(unittest.TestCase):
 
     def test_revision_yaml_mirrors_match_the_executable_v3_axes(self) -> None:
         main = yaml.safe_load(
-            (ROOT / "configs/experiment/revision/main.yaml").read_text(
-                encoding="utf-8"
-            )
+            (ROOT / "configs/experiment/revision/main.yaml").read_text(encoding="utf-8")
         )
         validation = yaml.safe_load(
             (ROOT / "configs/experiment/revision/baseline_validation.yaml").read_text(
@@ -543,10 +572,7 @@ class RevisionProtocolTest(unittest.TestCase):
                 self.assertEqual(config.benchmark.name, "official_cl_benchmark_v3")
                 self.assertEqual(config.benchmark.prompt_template, "olora_literal_v1")
                 self.assertEqual(
-                    {
-                        task.name: task.train_samples
-                        for task in config.benchmark.tasks
-                    },
+                    {task.name: task.train_samples for task in config.benchmark.tasks},
                     {
                         "dbpedia": 10_000,
                         "amazon": 5_000,
@@ -610,9 +636,7 @@ class RevisionProtocolTest(unittest.TestCase):
         self.assertEqual(
             {cell.benchmark for cell in cells}, {"official_cl_benchmark_v3"}
         )
-        task_block_cell = next(
-            cell for cell in cells if cell.method == "inflora"
-        )
+        task_block_cell = next(cell for cell in cells if cell.method == "inflora")
         config = compose_paper_config(task_block_cell.command().split()[4:])
         self.assertEqual(config.benchmark.name, "official_cl_benchmark_v3")
         self.assertEqual(config.method.rank, 2)

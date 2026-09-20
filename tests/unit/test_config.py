@@ -96,7 +96,9 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(config.probe.batch_size, 2)
         self.assertEqual(config.probe.trace_task_index, 1)
 
-    def test_mistral_7b_base_alias_is_unquantized_and_loadable_as_a_preset(self) -> None:
+    def test_mistral_7b_base_alias_is_unquantized_and_loadable_as_a_preset(
+        self,
+    ) -> None:
         from sfor_cl.config.presets import compose_paper_config
 
         config = compose_paper_config(["model=mistral_7b_base"])
@@ -115,9 +117,7 @@ class ConfigValidationTest(unittest.TestCase):
             )
         )
         with self.assertRaisesRegex(ConfigError, "sample caps"):
-            validate_config(
-                RootConfig(experiment=ExperimentConfig(train_sample_cap=0))
-            )
+            validate_config(RootConfig(experiment=ExperimentConfig(train_sample_cap=0)))
 
 
 if __name__ == "__main__":

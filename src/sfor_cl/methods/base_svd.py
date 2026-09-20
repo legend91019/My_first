@@ -30,9 +30,7 @@ class BaseSvdStrategy(SforStrategy):
             if wide_max_k is None:
                 import torch
 
-                subspaces = collector.subspaces(
-                    self.tau, self.k_min, self.max_k
-                )
+                subspaces = collector.subspaces(self.tau, self.k_min, self.max_k)
                 method_data["historical_subspaces"] = subspaces
                 method_data["historical_subspaces_task_index"] = context.task_index
                 method_data["projectors"] = {

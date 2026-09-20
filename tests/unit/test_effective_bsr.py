@@ -20,21 +20,15 @@ from tests.unit.test_sd_lora import TinyPeftLayer
 
 
 def _factors() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    a = torch.tensor(
-        [[1.0, 2.0, 0.0], [0.5, -1.0, 1.0]], requires_grad=True
-    )
-    b = torch.tensor(
-        [[1.0, 0.5], [0.0, 2.0], [-1.0, 1.0]], requires_grad=True
-    )
+    a = torch.tensor([[1.0, 2.0, 0.0], [0.5, -1.0, 1.0]], requires_grad=True)
+    b = torch.tensor([[1.0, 0.5], [0.0, 2.0], [-1.0, 1.0]], requires_grad=True)
     core = torch.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
     return a, b, core
 
 
 def test_effective_update_loss_is_zero_at_anchor() -> None:
     a, b, core = _factors()
-    anchor = EffectiveUpdateAnchor(
-        a.detach().clone(), b.detach().clone(), scaling=4.0
-    )
+    anchor = EffectiveUpdateAnchor(a.detach().clone(), b.detach().clone(), scaling=4.0)
 
     weighted, raw = effective_update_bsr_loss(
         {"q_proj": (a, b, core, anchor)}, weight=0.1
@@ -114,9 +108,7 @@ def test_effective_update_loss_rejects_invalid_weight(weight: float) -> None:
     anchor = EffectiveUpdateAnchor(a.detach(), b.detach(), scaling=1.0)
 
     with pytest.raises(ValueError, match="weight"):
-        effective_update_bsr_loss(
-            {"q_proj": (a, b, core, anchor)}, weight=weight
-        )
+        effective_update_bsr_loss({"q_proj": (a, b, core, anchor)}, weight=weight)
 
 
 def test_effective_update_drift_rejects_incompatible_core() -> None:
@@ -192,9 +184,7 @@ def test_bod_projected_keeps_b_trainable_and_retracts_with_shared_wrp() -> None:
 
 def test_bod_olora_anchors_only_current_block_and_preserves_history() -> None:
     model = _TinyProjectionModel()
-    strategy = create_method(
-        "bod_olora", MethodConfig(name="bod_olora", rank=1)
-    )
+    strategy = create_method("bod_olora", MethodConfig(name="bod_olora", rank=1))
     first = SimpleNamespace(
         task_index=0, task_name="task_0", model=model, method_data={}
     )
@@ -310,7 +300,9 @@ def test_clean_olora_effective_variants_have_independent_components(
     assert strategy.projects_a is False
 
 
-def test_olora_hard_only_bundles_legacy_hard_protection_without_effective_loss() -> None:
+def test_olora_hard_only_bundles_legacy_hard_protection_without_effective_loss() -> (
+    None
+):
     strategy = create_method(
         "olora_hard_only", MethodConfig(name="olora_hard_only", rank=1)
     )
@@ -398,7 +390,9 @@ def test_retraction_only_is_function_preserving_and_does_not_touch_history() -> 
     torch.testing.assert_close(model(values), output_before)
     for handle in strategy._handles(second):
         span = strategy.block_manager.current(handle.name)
-        core = torch.as_tensor(second.method_data["historical_subspaces"][handle.name].core)
+        core = torch.as_tensor(
+            second.method_data["historical_subspaces"][handle.name].core
+        )
         torch.testing.assert_close(
             handle.a[span.start : span.stop].float() @ core,
             torch.zeros((span.stop - span.start, core.shape[1])),

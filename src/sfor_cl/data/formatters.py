@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from sfor_cl.data.official import (
     OFFICIAL_PROMPT_OLORA_LITERAL,
@@ -111,9 +111,7 @@ def tokenize_official_prompt(
             header, remainder = prompt.split(" \n", 1)
             header += " \n"
         else:
-            raise ValueError(
-                f"unsupported official prompt template: {prompt_template}"
-            )
+            raise ValueError(f"unsupported official prompt template: {prompt_template}")
         text, answer = remainder.rsplit("\nAnswer:", 1)
     except ValueError as exc:
         raise ValueError("official prompt structure is invalid") from exc
@@ -127,7 +125,7 @@ def tokenize_official_prompt(
             "official prompt fields exceed the configured max input length"
         )
     text_ids = tokenizer(text, add_special_tokens=False)["input_ids"]
-    return header_ids + text_ids[: max_tokens - fixed] + answer_ids
+    return cast(list[int], header_ids + text_ids[: max_tokens - fixed] + answer_ids)
 
 
 FORMATTERS: dict[str, Callable[[dict[str, Any]], FormattedExample]] = {

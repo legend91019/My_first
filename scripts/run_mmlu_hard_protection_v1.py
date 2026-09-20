@@ -27,7 +27,6 @@ from sfor_cl.runtime.mmlu_experiments import (
     read_deployment_identity,
 )
 
-
 SOURCE_URL = "https://people.eecs.berkeley.edu/~hendrycks/data.tar"
 SOURCE_COMMIT = "4450500f923c49f1fb1dd3d99108a0bd9717b660"
 EXPECTED_ARCHIVE_BYTES = 166_184_960
@@ -264,7 +263,7 @@ def run(args: argparse.Namespace) -> int:
         "result": summarize_mmlu_scores(scores, base_score),
         "cells": [
             {"seed": seed, "micro_accuracy": score}
-            for seed, score in zip(MMLU_BSR_SEEDS, scores)
+            for seed, score in zip(MMLU_BSR_SEEDS, scores, strict=True)
         ],
     }
     _write_json(args.output_root / "summary.json", summary)

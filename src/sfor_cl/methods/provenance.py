@@ -77,9 +77,7 @@ MECHANISM_PROVENANCE = MappingProxyType(
         "olora_wrp_diagnostic": _internal("O-LoRA + WRP (diagnostic)"),
         "olora_wrp_only": _internal("O-LoRA + WRP only"),
         "olora_bsr_no_wrp": _internal("O-LoRA + BSR without WRP"),
-        "olora_effective_only": _internal(
-            "O-LoRA + effective-update drift only"
-        ),
+        "olora_effective_only": _internal("O-LoRA + effective-update drift only"),
         "olora_bsr_clean": _internal("O-LoRA + effective-update drift + WRP"),
     }
 )

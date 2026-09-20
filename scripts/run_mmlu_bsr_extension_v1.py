@@ -20,7 +20,6 @@ from sfor_cl.runtime.mmlu_bsr_experiments import (
 )
 from sfor_cl.runtime.mmlu_experiments import read_deployment_identity
 
-
 MMLU_SUBJECTS = tuple(
     path.stem.removesuffix("_test")
     for path in sorted((Path(__file__).parent.parent / "data").glob("*_test.csv"))
@@ -46,7 +45,9 @@ def _canonical_hash(value: object) -> str:
 def _write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.write_text(
+        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     os.replace(temporary, path)
 
 
@@ -75,7 +76,12 @@ def _asset_manifest(asset_root: Path, archive: Path) -> dict[str, Any]:
     return manifest
 
 
-def _contract(job: Any, asset: dict[str, Any], deployment: dict[str, str], base_ref: dict[str, Any]) -> dict[str, Any]:
+def _contract(
+    job: Any,
+    asset: dict[str, Any],
+    deployment: dict[str, str],
+    base_ref: dict[str, Any],
+) -> dict[str, Any]:
     checkpoint = job
     weights = checkpoint.adapter_path / "adapter_model.safetensors"
     return {
@@ -102,12 +108,25 @@ def run(args: argparse.Namespace) -> int:
     base_metrics_path = args.base_root / "qwen3_8b_base-before_cl" / "metrics.json"
     base_metrics = json.loads(base_metrics_path.read_text(encoding="utf-8"))
     base_score = float(base_metrics["micro_accuracy"])
-    base_ref = {"namespace": "mmlu_general_ability_v1", "path": str(base_metrics_path.resolve()), "micro_accuracy": base_score}
+    base_ref = {
+        "namespace": "mmlu_general_ability_v1",
+        "path": str(base_metrics_path.resolve()),
+        "micro_accuracy": base_score,
+    }
     output_root = args.output_root
     output_root.mkdir(parents=True, exist_ok=True)
     _write_json(output_root / "asset_manifest.json", asset)
     if args.dry_run:
-        print(json.dumps({"jobs": [f"{item.method}-order_1-s{item.seed}" for item in checkpoints]}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "jobs": [
+                        f"{item.method}-order_1-s{item.seed}" for item in checkpoints
+                    ]
+                },
+                indent=2,
+            )
+        )
         return 0
     scores: dict[str, list[float]] = {method: [] for method in MMLU_BSR_METHODS}
     for position, checkpoint in enumerate(checkpoints, start=1):
@@ -118,28 +137,86 @@ def run(args: argparse.Namespace) -> int:
         metrics_path = cell_root / "metrics.json"
         if manifest_path.is_file() and metrics_path.is_file():
             existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if existing.get("status") == "complete" and existing.get("contract") == contract:
-                score = float(json.loads(metrics_path.read_text(encoding="utf-8"))["micro_accuracy"])
+            if (
+                existing.get("status") == "complete"
+                and existing.get("contract") == contract
+            ):
+                score = float(
+                    json.loads(metrics_path.read_text(encoding="utf-8"))[
+                        "micro_accuracy"
+                    ]
+                )
                 scores[checkpoint.method].append(score)
                 print(f"[{position}/6] skip complete {cell_id}", flush=True)
                 continue
-        _write_json(cell_root / "manifest.json", {"status": "running", "cell_id": cell_id, "contract": contract, "started_at_unix": time.time()})
+        _write_json(
+            cell_root / "manifest.json",
+            {
+                "status": "running",
+                "cell_id": cell_id,
+                "contract": contract,
+                "started_at_unix": time.time(),
+            },
+        )
         try:
-            model, tokenizer, load_audit = load_qwen3_8b(args.model_path, checkpoint.adapter_path)
-            metrics = evaluate_mmlu_model(model, tokenizer, examples, batch_size=args.batch_size, predictions_path=cell_root / "predictions.jsonl")
+            model, tokenizer, load_audit = load_qwen3_8b(
+                args.model_path, checkpoint.adapter_path
+            )
+            metrics = evaluate_mmlu_model(
+                model,
+                tokenizer,
+                examples,
+                batch_size=args.batch_size,
+                predictions_path=cell_root / "predictions.jsonl",
+            )
             metrics["load_audit"] = load_audit
             _write_json(metrics_path, metrics)
             score = float(metrics["micro_accuracy"])
             scores[checkpoint.method].append(score)
-            _write_json(cell_root / "manifest.json", {"status": "complete", "cell_id": cell_id, "contract": contract, "micro_accuracy": score, "completed_at_unix": time.time()})
+            _write_json(
+                cell_root / "manifest.json",
+                {
+                    "status": "complete",
+                    "cell_id": cell_id,
+                    "contract": contract,
+                    "micro_accuracy": score,
+                    "completed_at_unix": time.time(),
+                },
+            )
             print(f"[{position}/6] complete {cell_id} accuracy={score:.6f}", flush=True)
             del model, tokenizer
             import torch
+
             torch.cuda.empty_cache()
         except BaseException as exc:
-            _write_json(cell_root / "manifest.json", {"status": "failed", "cell_id": cell_id, "contract": contract, "error_type": type(exc).__name__, "error": str(exc), "failed_at_unix": time.time()})
+            _write_json(
+                cell_root / "manifest.json",
+                {
+                    "status": "failed",
+                    "cell_id": cell_id,
+                    "contract": contract,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "failed_at_unix": time.time(),
+                },
+            )
             raise
-    summary = {"namespace": MMLU_BSR_NAMESPACE, "model": "qwen3_8b_base", "order": "order_1", "base_micro_accuracy": base_score, "methods": {method: {**summarize_mmlu_scores(values, base_score), "cells": [{"seed": seed, "micro_accuracy": score} for seed, score in zip(MMLU_BSR_SEEDS, values)]} for method, values in scores.items()}}
+    summary = {
+        "namespace": MMLU_BSR_NAMESPACE,
+        "model": "qwen3_8b_base",
+        "order": "order_1",
+        "base_micro_accuracy": base_score,
+        "methods": {
+            method: {
+                **summarize_mmlu_scores(values, base_score),
+                "cells": [
+                    {"seed": seed, "micro_accuracy": score}
+                    for seed, score in zip(MMLU_BSR_SEEDS, values, strict=True)
+                ],
+            }
+            for method, values in scores.items()
+        },
+    }
     _write_json(output_root / "summary.json", summary)
     print(json.dumps(summary, indent=2), flush=True)
     return 0

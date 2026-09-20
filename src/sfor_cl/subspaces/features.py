@@ -1,5 +1,6 @@
 import math
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -179,7 +180,7 @@ class HistoricalFeatureCollector:
         self._attention_mask = None
 
     @contextmanager
-    def suspend_capture(self):
+    def suspend_capture(self) -> Iterator[None]:
         previous = self._capture_enabled
         self._capture_enabled = False
         try:

@@ -29,9 +29,7 @@ def _config_axes(config: dict[str, Any]) -> dict[str, Any]:
         "selection_lock_hash": experiment.get("selection_lock_hash", ""),
         "deployment_commit": experiment.get("deployment_commit", ""),
         "deployment_tree": experiment.get("deployment_tree", ""),
-        "deployment_archive_sha256": experiment.get(
-            "deployment_archive_sha256", ""
-        ),
+        "deployment_archive_sha256": experiment.get("deployment_archive_sha256", ""),
     }
 
 

@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 
 from sfor_cl.runtime.mmlu_experiments import (
-    MMLUCheckpoint,
     MMLU_NAMESPACE,
+    MMLUCheckpoint,
     build_mmlu_jobs,
     completed_result_matches,
     read_deployment_identity,

@@ -5,11 +5,10 @@ an external, unseen-task probe evaluated after a CL checkpoint has been trained.
 """
 
 import csv
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import sqrt
 from pathlib import Path
-from typing import Mapping, Sequence
-
 
 MMLU_SUBJECTS: tuple[str, ...] = (
     "abstract_algebra",
@@ -88,21 +87,23 @@ class MMLUExample:
     answer: str
 
 
-def canonical_mmlu_prompt(
-    subject: str, question: str, choices: Sequence[str]
-) -> str:
+def canonical_mmlu_prompt(subject: str, question: str, choices: Sequence[str]) -> str:
     """Build the zero-shot prompt used by the standard MMLU task format."""
 
     if subject not in MMLU_SUBJECTS:
         raise ValueError(f"unknown MMLU subject: {subject}")
     if len(choices) != 4:
         raise ValueError("MMLU examples must contain exactly four choices")
+    topic = subject.replace("_", " ")
     lines = [
-        f"The following are multiple choice questions (with answers) about {subject.replace('_', ' ')}.",
+        f"The following are multiple choice questions (with answers) about {topic}.",
         "",
         f"Question: {question}",
     ]
-    lines.extend(f"{letter}. {choice}" for letter, choice in zip(_OPTION_LETTERS, choices))
+    lines.extend(
+        f"{letter}. {choice}"
+        for letter, choice in zip(_OPTION_LETTERS, choices, strict=True)
+    )
     lines.append("Answer:")
     return "\n".join(lines)
 
@@ -123,7 +124,9 @@ def choose_by_conditional_logprob(
     return ChoiceScores(_OPTION_LETTERS[best], totals)
 
 
-def summarize_mmlu_scores(scores: Sequence[float], base_score: float) -> dict[str, float]:
+def summarize_mmlu_scores(
+    scores: Sequence[float], base_score: float
+) -> dict[str, float]:
     """Return sample mean/std and absolute/relative deltas against Base."""
 
     values = tuple(float(value) for value in scores)
@@ -167,7 +170,9 @@ def load_mmlu_test_examples(asset_root: Path) -> tuple[MMLUExample, ...]:
                     raise ValueError(f"invalid MMLU row width in {path}:{row_index}")
                 question, *choice_values, answer = row
                 if answer not in _OPTION_LETTERS:
-                    raise ValueError(f"invalid answer in {path}:{row_index}: {answer!r}")
+                    raise ValueError(
+                        f"invalid answer in {path}:{row_index}: {answer!r}"
+                    )
                 examples.append(
                     MMLUExample(
                         subject=subject,

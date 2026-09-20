@@ -131,8 +131,14 @@ def test_hard_contract_binds_assets_code_and_adapter_hashes(tmp_path: Path):
     assert contract["temperature"] == 0.0
     assert contract["source"]["kind"] == "final_cl_adapter"
     assert contract["source"]["seed"] == 42
-    assert contract["source"]["checkpoint_sha256"] == hashlib.sha256(b"weights").hexdigest()
-    assert contract["source"]["adapter_config_sha256"] == hashlib.sha256(b"config").hexdigest()
+    assert (
+        contract["source"]["checkpoint_sha256"]
+        == hashlib.sha256(b"weights").hexdigest()
+    )
+    assert (
+        contract["source"]["adapter_config_sha256"]
+        == hashlib.sha256(b"config").hexdigest()
+    )
 
 
 def test_hard_base_contract_has_no_checkpoint_hash():

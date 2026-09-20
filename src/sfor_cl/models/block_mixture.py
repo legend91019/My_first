@@ -41,7 +41,7 @@ def sd_mixture_delta(
     return result * scale
 
 
-class CachingDropout(nn.Module):
+class CachingDropout(nn.Module):  # type: ignore[misc]
     def __init__(self, wrapped: nn.Module) -> None:
         super().__init__()
         self.wrapped = wrapped
@@ -53,7 +53,7 @@ class CachingDropout(nn.Module):
         return output
 
 
-class BlockMixtureController(nn.Module):
+class BlockMixtureController(nn.Module):  # type: ignore[misc]
     def __init__(
         self,
         handle: PeftLoraHandle,
@@ -62,6 +62,7 @@ class BlockMixtureController(nn.Module):
         current_gate: Any,
     ) -> None:
         import torch
+
         super().__init__()
         self.handle = handle
         self.spans = list(spans)
@@ -73,9 +74,7 @@ class BlockMixtureController(nn.Module):
                 for gate in historical_gates
             ]
         )
-        self.current_gate = nn.Parameter(
-            torch.as_tensor(current_gate).detach().clone()
-        )
+        self.current_gate = nn.Parameter(torch.as_tensor(current_gate).detach().clone())
         self._dropout_ref: weakref.ReferenceType[Any] | None = None
         self._hook: Any | None = None
 
@@ -112,6 +111,7 @@ class BlockMixtureController(nn.Module):
 
     def start_current(self, spans: Sequence[BlockSpan], initial: float) -> None:
         import torch
+
         if self.current_gate is not None:
             raise RuntimeError("promote SD-LoRA current gate before starting a task")
         self.spans = list(spans)
@@ -145,9 +145,7 @@ class BlockMixtureController(nn.Module):
         historical_spans = self.spans if self.current_gate is None else self.spans[:-1]
         if len(historical_spans) != len(self.historical_gates):
             raise RuntimeError("SD-LoRA span and historical-gate counts differ")
-        for span, gate in zip(
-            historical_spans, self.historical_gates, strict=True
-        ):
+        for span, gate in zip(historical_spans, self.historical_gates, strict=True):
             historical.append(
                 (
                     self.handle.a[span.start : span.stop],
@@ -163,9 +161,7 @@ class BlockMixtureController(nn.Module):
                 self.handle.b[:, span.start : span.stop],
                 self.current_gate,
             )
-        replacement = sd_mixture_delta(
-            values, historical, current, scale=scale
-        )
+        replacement = sd_mixture_delta(values, historical, current, scale=scale)
         return output - default.to(output.dtype) + replacement.to(output.dtype)
 
 

@@ -600,9 +600,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
         "olora_component_ablation_v1": expand_olora_component_ablation_v1(),
         "olora_hard_protection_v1": expand_olora_hard_protection_v1(),
         "qwen3_mmlu_hard_training_v1": expand_qwen3_mmlu_hard_training_v1(),
-        "olora_hard_protection_bridge_v1": (
-            expand_olora_hard_protection_bridge_v1()
-        ),
+        "olora_hard_protection_bridge_v1": (expand_olora_hard_protection_bridge_v1()),
         "sfor_family_trace_v1": expand_sfor_family_trace_v1(),
         "rank_ablation_v1": expand_rank_ablation_v1(),
         "qwen3_scaling_v1": expand_qwen3_scaling_v1(),
@@ -628,8 +626,7 @@ def _recipes() -> dict[str, tuple[ExperimentCell, ...]]:
                 methods=tuple(
                     method
                     for method in MAIN_METHODS
-                    if method not in TASK_BLOCK_METHODS
-                    and method != "mature_sfor"
+                    if method not in TASK_BLOCK_METHODS and method != "mature_sfor"
                 ),
                 ranks=(8,),
                 orders=("order_1", "order_2", "order_3"),

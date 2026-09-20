@@ -4,8 +4,8 @@ import pytest
 from PIL import Image
 
 from sfor_cl.reporting.mechanism_trace import (
-    OLORA_COMPONENT_METHODS,
     MECHANISM_METHODS,
+    OLORA_COMPONENT_METHODS,
     PROJECTED_ABLATION_METHODS,
     build_projected_ablation_table,
     compute_trace_correlations,
@@ -83,17 +83,21 @@ def test_component_trace_reporting_accepts_the_two_intermediate_methods() -> Non
     for method in OLORA_COMPONENT_METHODS:
         for seed in SEEDS:
             for step in (0, 10, 20, 25):
-                rows.append({
-                    "method": method, "seed": seed, "local_step": step,
-                    "relative_a_drift": step * 0.01,
-                    "relative_b_drift": step * 0.008,
-                    "effective_drift_norm": step * 0.02,
-                    "old_subspace_drift_norm": step * 0.015,
-                    "old_subspace_ratio": 0.4,
-                    "full_vocab_kl": step * 0.003,
-                    "task1_loss_delta": step * 0.002,
-                    "task1_accuracy_delta": -step * 0.0005,
-                })
+                rows.append(
+                    {
+                        "method": method,
+                        "seed": seed,
+                        "local_step": step,
+                        "relative_a_drift": step * 0.01,
+                        "relative_b_drift": step * 0.008,
+                        "effective_drift_norm": step * 0.02,
+                        "old_subspace_drift_norm": step * 0.015,
+                        "old_subspace_ratio": 0.4,
+                        "full_vocab_kl": step * 0.003,
+                        "task1_loss_delta": step * 0.002,
+                        "task1_accuracy_delta": -step * 0.0005,
+                    }
+                )
     run_table, method_table = compute_trace_correlations(
         pd.DataFrame(rows), expected_methods=OLORA_COMPONENT_METHODS
     )

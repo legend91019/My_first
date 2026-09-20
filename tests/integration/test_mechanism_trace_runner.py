@@ -192,9 +192,7 @@ def test_free_generation_trace_probe_does_not_require_feature_collector_mask() -
         option_token_paths=((2, 3), (4, 5)),
         device=torch.device("cpu"),
         probe_manifest=_manifest(),
-        free_generation_evaluator=lambda: float(
-            0.5
-        ),
+        free_generation_evaluator=lambda: 0.5,
         feature_collector=collector,
     )
     controller.capture_task1_anchor(

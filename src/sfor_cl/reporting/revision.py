@@ -74,8 +74,7 @@ def aggregate_main_group(
         )
     identity = next(iter(identities))
     keys = [
-        (row["model"], row["method"], row["order"], int(row["seed"]))
-        for row in cells
+        (row["model"], row["method"], row["order"], int(row["seed"])) for row in cells
     ]
     if len(set(keys)) != len(keys):
         raise ValueError("main-group cells contain a duplicate axis tuple")
@@ -119,9 +118,7 @@ def aggregate_main_group(
                     "std": aggregate[f"{metric}_std"],
                 }
             orders[order] = summary
-        if len(group) != 9 or {str(row["order"]) for row in group} != set(
-            MAIN_ORDERS
-        ):
+        if len(group) != 9 or {str(row["order"]) for row in group} != set(MAIN_ORDERS):
             raise ValueError(
                 f"main-table order grid is incomplete for {model}/{method}"
             )
@@ -235,9 +232,10 @@ def _validate_main_cell(row: dict[str, Any]) -> None:
     matrix = np.asarray(row.get("task_score_matrix"), dtype=np.float64)
     if matrix.shape != (4, 4):
         raise ValueError("main-table task matrix must be 4 by 4")
-    if not np.isfinite(matrix[np.tril_indices(4)]).all() or np.isfinite(
-        matrix[np.triu_indices(4, 1)]
-    ).any():
+    if (
+        not np.isfinite(matrix[np.tril_indices(4)]).all()
+        or np.isfinite(matrix[np.triu_indices(4, 1)]).any()
+    ):
         raise ValueError("main-table task matrix is incomplete or noncausal")
     protocol = row.get("protocol")
     tasks = protocol.get("tasks") if isinstance(protocol, Mapping) else None
@@ -255,22 +253,30 @@ def _validate_main_cell(row: dict[str, Any]) -> None:
     evaluations = costs.get("evaluation")
     if not isinstance(hardware, Mapping) or not _HARDWARE_FIELDS.issubset(hardware):
         raise ValueError("main-table hardware resource evidence is incomplete")
-    if not isinstance(evaluations, list) or not evaluations or any(
-        not isinstance(item, Mapping) or "wall_time_seconds" not in item
-        for item in evaluations
+    if (
+        not isinstance(evaluations, list)
+        or not evaluations
+        or any(
+            not isinstance(item, Mapping) or "wall_time_seconds" not in item
+            for item in evaluations
+        )
     ):
         raise ValueError("main-table evaluation resource evidence is incomplete")
 
 
 def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(
-        character in "0123456789abcdef" for character in value.lower()
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value.lower())
     )
 
 
 def _is_hex_digest(value: Any, length: int) -> bool:
-    return isinstance(value, str) and len(value) == length and all(
-        character in "0123456789abcdef" for character in value.lower()
+    return (
+        isinstance(value, str)
+        and len(value) == length
+        and all(character in "0123456789abcdef" for character in value.lower())
     )
 
 
@@ -327,9 +333,7 @@ def main_table_rows(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...
                 "train_wall_time_seconds": train_seconds,
                 "evaluation_wall_time_seconds": evaluation_seconds,
                 "total_wall_time_seconds": train_seconds + evaluation_seconds,
-                "gpu_hours": (train_seconds + evaluation_seconds)
-                * gpu_count
-                / 3600.0,
+                "gpu_hours": (train_seconds + evaluation_seconds) * gpu_count / 3600.0,
                 "gpu_name": hardware.get("gpu_name", ""),
                 "gpu_count": gpu_count,
                 "gpu_total_bytes": int(hardware.get("gpu_total_bytes", 0)),
@@ -405,7 +409,13 @@ def main_table_rows(rows: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...
 
 def _acquisition_scores(path: Path) -> dict[str, float]:
     tasks, matrix = _score_matrix(path)
-    return {task: float(matrix[index][index]) for index, task in enumerate(tasks)}
+    scores: dict[str, float] = {}
+    for index, task in enumerate(tasks):
+        value = matrix[index][index]
+        if value is None:
+            raise ValueError(f"missing acquisition score for {task} in {path}")
+        scores[task] = value
+    return scores
 
 
 def _score_matrix(path: Path) -> tuple[tuple[str, ...], list[list[float | None]]]:
@@ -426,9 +436,10 @@ def _score_matrix(path: Path) -> tuple[tuple[str, ...], list[list[float | None]]
             values.append(None if raw == "" else float(raw))
         matrix.append(values)
     numeric = np.asarray(matrix, dtype=np.float64)
-    if not np.isfinite(numeric[np.tril_indices(len(tasks))]).all() or np.isfinite(
-        numeric[np.triu_indices(len(tasks), 1)]
-    ).any():
+    if (
+        not np.isfinite(numeric[np.tril_indices(len(tasks))]).all()
+        or np.isfinite(numeric[np.triu_indices(len(tasks), 1)]).any()
+    ):
         raise ValueError(f"score matrix has invalid learned/future entries: {path}")
     return tasks, matrix
 
@@ -457,9 +468,7 @@ def load_revision_runs(root: Path) -> list[dict[str, Any]]:
     for row in rows:
         matrix = root / str(row["run_id"]) / "metrics" / "task_score_matrix.csv"
         manifest = json.loads(
-            (root / str(row["run_id"]) / "manifest.json").read_text(
-                encoding="utf-8"
-            )
+            (root / str(row["run_id"]) / "manifest.json").read_text(encoding="utf-8")
         )
         _, values = _score_matrix(matrix)
         row["acquisition_scores"] = _acquisition_scores(matrix)

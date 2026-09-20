@@ -72,9 +72,7 @@ METHODS: dict[str, Callable[[], object]] = {
     ),
     # Legacy BOD implementation: projected A gradients, initialization retraction,
     # effective-update drift loss, and post-step WRP.
-    "bod_olora": lambda: EffectiveUpdateBsrStrategy(
-        OLoraStrategy(), "task_block"
-    ),
+    "bod_olora": lambda: EffectiveUpdateBsrStrategy(OLoraStrategy(), "task_block"),
     # Intermediate ablation: legacy A projection + initialization retraction +
     # WRP, with the effective-update drift term disabled.
     "olora_hard_only": lambda: EffectiveUpdateBsrStrategy(
@@ -114,9 +112,7 @@ METHODS: dict[str, Callable[[], object]] = {
         project_a_gradients=False,
         retract_initialization=False,
     ),
-    "olora_wrp_diagnostic": lambda: BsrStrategy(
-        OLoraStrategy(), "task_block"
-    ),
+    "olora_wrp_diagnostic": lambda: BsrStrategy(OLoraStrategy(), "task_block"),
 }
 
 

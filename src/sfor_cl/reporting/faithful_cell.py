@@ -109,9 +109,7 @@ def audit_faithful_cell(run_root: Path) -> dict[str, Any]:
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("cell has no configured tasks")
     task_names = tuple(task["name"] for task in tasks)
-    matrix = _read_matrix(
-        run_root / "metrics" / "task_score_matrix.csv", task_names
-    )
+    matrix = _read_matrix(run_root / "metrics" / "task_score_matrix.csv", task_names)
     metrics = _metrics(matrix)
     summary = _read_json(run_root / "metrics" / "summary.json")
     for name, value in metrics.items():

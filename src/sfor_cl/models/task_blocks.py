@@ -34,8 +34,7 @@ def initialize_task_block(a: Any, b: Any) -> None:
 def effective_update(handle: PeftLoraHandle, span: BlockSpan) -> Any:
     scale = float(handle.layer.scaling[handle.adapter_name])
     return (
-        handle.b[:, span.start : span.stop]
-        @ handle.a[span.start : span.stop]
+        handle.b[:, span.start : span.stop] @ handle.a[span.start : span.stop]
     ) * scale
 
 

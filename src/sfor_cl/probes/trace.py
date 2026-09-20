@@ -117,9 +117,7 @@ def measure_layer_trace(
         dim=1,
     )
     historical_right = torch.cat((historical_a, anchor_a), dim=0)
-    historical_squared = _scaled_map_norm_squared(
-        historical_left, historical_right
-    )
+    historical_squared = _scaled_map_norm_squared(historical_left, historical_right)
     if factor_a.shape[0] > anchor.rank:
         new_squared = _scaled_map_norm_squared(
             factor_b[:, anchor.rank :] * float(scaling),
@@ -141,9 +139,7 @@ def measure_layer_trace(
         relative_a_drift=a_drift / max(anchor_a_norm, 1e-12),
         relative_b_drift=b_drift / max(anchor_b_norm, 1e-12),
         effective_drift_norm=total,
-        historical_effective_drift_norm=math.sqrt(
-            float(historical_squared.item())
-        ),
+        historical_effective_drift_norm=math.sqrt(float(historical_squared.item())),
         new_block_effective_norm=math.sqrt(float(new_squared.item())),
         old_subspace_drift_norm=old,
         old_subspace_ratio=old / max(total, 1e-12) if total > 0.0 else 0.0,
@@ -170,12 +166,8 @@ def aggregate_layer_traces(traces: Iterable[LayerTrace]) -> dict[str, float]:
         "relative_a_drift": a_drift / max(anchor_a, 1e-12),
         "relative_b_drift": b_drift / max(anchor_b, 1e-12),
         "effective_drift_norm": effective,
-        "historical_effective_drift_norm": energy(
-            "historical_effective_drift_norm"
-        ),
+        "historical_effective_drift_norm": energy("historical_effective_drift_norm"),
         "new_block_effective_norm": energy("new_block_effective_norm"),
         "old_subspace_drift_norm": old,
-        "old_subspace_ratio": old / max(effective, 1e-12)
-        if effective > 0.0
-        else 0.0,
+        "old_subspace_ratio": old / max(effective, 1e-12) if effective > 0.0 else 0.0,
     }

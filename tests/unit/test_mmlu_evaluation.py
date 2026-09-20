@@ -33,9 +33,7 @@ def test_mmlu_has_all_57_subjects_and_stable_prompt():
 
 def test_choice_logprob_selects_letter_with_highest_sum():
     # Token log probabilities for A/B/C/D at the answer position.
-    scores = choose_by_conditional_logprob(
-        ((-0.2,), (-1.0,), (-0.4,), (-2.0,))
-    )
+    scores = choose_by_conditional_logprob(((-0.2,), (-1.0,), (-0.4,), (-2.0,)))
     assert scores.choice == "A"
     assert scores.logprobs == pytest.approx((-0.2, -1.0, -0.4, -2.0))
 
@@ -52,7 +50,9 @@ def test_load_mmlu_test_examples_requires_all_official_subjects(tmp_path):
     test_root = tmp_path / "test"
     test_root.mkdir()
     for subject in MMLU_SUBJECTS:
-        with (test_root / f"{subject}_test.csv").open("w", newline="", encoding="utf-8") as handle:
+        with (test_root / f"{subject}_test.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as handle:
             csv.writer(handle).writerow(
                 [f"Question for {subject}?", "first", "second", "third", "fourth", "B"]
             )
@@ -70,7 +70,9 @@ def test_load_mmlu_test_examples_rejects_invalid_answer(tmp_path):
     test_root.mkdir()
     for subject in MMLU_SUBJECTS:
         answer = "E" if subject == "abstract_algebra" else "A"
-        with (test_root / f"{subject}_test.csv").open("w", newline="", encoding="utf-8") as handle:
+        with (test_root / f"{subject}_test.csv").open(
+            "w", newline="", encoding="utf-8"
+        ) as handle:
             csv.writer(handle).writerow(["Question?", "a", "b", "c", "d", answer])
 
     with pytest.raises(ValueError, match="invalid answer"):

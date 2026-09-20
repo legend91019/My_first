@@ -105,12 +105,7 @@ def validate_config(config: RootConfig) -> None:
             errors.append("BOD-aware BSR wide rank must exceed max_k")
     if not 0.0 < method.sd_gate_initial <= 1.0:
         errors.append("SD-LoRA gate initialization must be in (0, 1]")
-    if not (
-        0.0
-        < method.inflora_lambda_start
-        <= method.inflora_lambda_end
-        <= 1.0
-    ):
+    if not (0.0 < method.inflora_lambda_start <= method.inflora_lambda_end <= 1.0):
         errors.append("InfLoRA thresholds require 0 < start <= end <= 1")
     if method.inflora_feature_samples <= 0:
         errors.append("InfLoRA feature sample budget must be positive")
@@ -236,9 +231,7 @@ def validate_config(config: RootConfig) -> None:
             )
         faithful = config.benchmark.name == OFFICIAL_BENCHMARK_V3
         required_prompt = (
-            OFFICIAL_PROMPT_OLORA_LITERAL
-            if faithful
-            else OFFICIAL_PROMPT_QWEN_ENHANCED
+            OFFICIAL_PROMPT_OLORA_LITERAL if faithful else OFFICIAL_PROMPT_QWEN_ENHANCED
         )
         if config.benchmark.prompt_template != required_prompt:
             errors.append(
@@ -255,9 +248,7 @@ def validate_config(config: RootConfig) -> None:
             )
         required_metric = "official_exact_match" if faithful else "class_accuracy"
         if any(task.metric != required_metric for task in config.benchmark.tasks):
-            errors.append(
-                f"{config.benchmark.name} requires metric={required_metric}"
-            )
+            errors.append(f"{config.benchmark.name} requires metric={required_metric}")
     if config.seed not in {42, 2026, 38} and config.experiment.paper_run:
         errors.append("paper seed must be one of 42, 2026, 38")
     if errors:

@@ -94,6 +94,14 @@ class ProbeAssetManifest:
         selected_labels = tuple(str(row.get("label")) for row in rows)
         if any(label not in labels for label in selected_labels):
             raise ValueError("probe rows contain a label outside the frozen vocabulary")
+        content_sha256 = sha256(_canonical_bytes(list(rows))).hexdigest()
+        serialized_prompt_sha256 = sha256(
+            json.dumps(
+                list(serialized_prompts),
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
         payload = {
             "schema_version": 1,
             "task": task,
@@ -103,22 +111,22 @@ class ProbeAssetManifest:
             "labels": list(labels),
             "source_indices": list(indices),
             "selected_labels": list(selected_labels),
-            "content_sha256": sha256(_canonical_bytes(list(rows))).hexdigest(),
-            "serialized_prompt_sha256": sha256(
-                json.dumps(
-                    list(serialized_prompts),
-                    separators=(",", ":"),
-                    ensure_ascii=False,
-                ).encode("utf-8")
-            ).hexdigest(),
+            "content_sha256": content_sha256,
+            "serialized_prompt_sha256": serialized_prompt_sha256,
             "asset_hash": asset_hash,
         }
-        converted = dict(payload)
-        converted["labels"] = tuple(payload["labels"])
-        converted["source_indices"] = tuple(payload["source_indices"])
-        converted["selected_labels"] = tuple(payload["selected_labels"])
         return cls(
-            **converted,
+            schema_version=1,
+            task=task,
+            split=split,
+            size=len(rows),
+            seed=int(seed),
+            labels=tuple(labels),
+            source_indices=indices,
+            selected_labels=selected_labels,
+            content_sha256=content_sha256,
+            serialized_prompt_sha256=serialized_prompt_sha256,
+            asset_hash=asset_hash,
             manifest_hash=sha256(_canonical_bytes(payload)).hexdigest(),
         )
 

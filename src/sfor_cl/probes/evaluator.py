@@ -54,7 +54,7 @@ def _forward_answer_rows(
     batch: dict[str, Any],
     device: Any,
     feature_collector: Any | None = None,
-):
+) -> tuple[Any, Any, tuple[int, ...]]:
     moved = _move_batch(batch, device)
     if feature_collector is not None:
         feature_collector.set_attention_mask(
@@ -70,13 +70,15 @@ def _forward_answer_rows(
     return _answer_rows(outputs.logits, moved["labels"])
 
 
-def _with_preserved_mode(model: Any):
+def _with_preserved_mode(model: Any) -> Any:
     class _Mode:
-        def __enter__(self):
+        was_training: bool
+
+        def __enter__(self) -> None:
             self.was_training = bool(model.training)
             model.eval()
 
-        def __exit__(self, exc_type, exc, traceback):
+        def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
             model.train(self.was_training)
 
     return _Mode()

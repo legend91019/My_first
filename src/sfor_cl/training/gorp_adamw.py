@@ -3,7 +3,7 @@ from typing import Any
 from torch.optim import AdamW
 
 
-class GorpAdamW(AdamW):
+class GorpAdamW(AdamW):  # type: ignore[misc]
     def first_moment(self, parameter: Any) -> Any:
         state = self.state.get(parameter)
         if not state or "exp_avg" not in state:
