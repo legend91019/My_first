@@ -1,6 +1,8 @@
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from sfor_cl.config.presets import compose_paper_config
 from sfor_cl.data.formatters import format_task
 from sfor_cl.data.official import (
@@ -16,10 +18,16 @@ from sfor_cl.data.official import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+ASSET_ROOT = ROOT / OFFICIAL_DATA_ROOT
+requires_official_asset = pytest.mark.skipif(
+    not (ASSET_ROOT / "manifest.json").is_file(),
+    reason="official benchmark assets are prepared separately from the source release",
+)
 
 
+@requires_official_asset
 def test_official_asset_manifest_and_content_hashes() -> None:
-    manifest = verify_official_asset(ROOT / OFFICIAL_DATA_ROOT)
+    manifest = verify_official_asset(ASSET_ROOT)
     assert manifest["benchmark"] == OFFICIAL_ASSET_BENCHMARK
     assert OFFICIAL_ASSET_BENCHMARK == "official_cl_benchmark_v1"
     assert OFFICIAL_BENCHMARK_V2 == "official_cl_benchmark_v2"
@@ -32,8 +40,7 @@ def test_official_asset_manifest_and_content_hashes() -> None:
             file_record = record[split]
             path = ROOT / OFFICIAL_DATA_ROOT / file_record["path"]
             assert (
-                hashlib.sha256(path.read_bytes()).hexdigest()
-                == file_record["sha256"]
+                hashlib.sha256(path.read_bytes()).hexdigest() == file_record["sha256"]
             )
             rows = load_official_rows(
                 ROOT / OFFICIAL_DATA_ROOT,
@@ -46,6 +53,7 @@ def test_official_asset_manifest_and_content_hashes() -> None:
             assert isinstance(rows[0]["sentence"], str)
 
 
+@requires_official_asset
 def test_official_literal_prompt_matches_official_collator_hashes() -> None:
     expected = {
         "dbpedia": "d6ed474950b73296ee3b475f008878997928a110e97e295b277d4ab2814ef079",
@@ -60,9 +68,12 @@ def test_official_literal_prompt_matches_official_collator_hashes() -> None:
         ).prompt
         assert prompt.startswith(f"Task:{spec.category}\nDataset:{task}\n")
         assert "Instruction:" not in prompt
-        assert "\nText: " not in prompt.removeprefix(
-            f"Task:{spec.category}\nDataset:{task}\n"
-        ).split("\nOption:", 1)[0]
+        assert (
+            "\nText: "
+            not in prompt.removeprefix(f"Task:{spec.category}\nDataset:{task}\n").split(
+                "\nOption:", 1
+            )[0]
+        )
         assert f"Option: {', '.join(spec.labels)} \n" in prompt
         assert prompt.endswith("\nAnswer:")
         assert hashlib.sha256(prompt.encode("utf-8")).hexdigest() == expected[task]

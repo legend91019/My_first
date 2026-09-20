@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -57,6 +57,27 @@ DEPLOYMENT_IDENTITY = {
     "tree_sha": "2" * 40,
     "archive_sha256": "3" * 64,
 }
+TEST_ASSET_MANIFEST_HASH = "a" * 64
+
+
+def _main_cells() -> tuple:
+    cells = select_cells(
+        "main",
+        model="qwen3_4b_base",
+        benchmark="official_cl_benchmark_v3",
+        order="order_1",
+        seed=42,
+    )
+    return tuple(
+        replace(
+            cell,
+            overrides=(
+                *cell.overrides,
+                f"experiment.asset_manifest_hash={TEST_ASSET_MANIFEST_HASH}",
+            ),
+        )
+        for cell in cells
+    )
 
 
 def _deployment_overrides() -> tuple[str, ...]:
@@ -95,7 +116,11 @@ def _write_complete_validation_runs(runs: Path) -> dict[str, object]:
         run = runs / cell.cell_id
         (run / "metrics").mkdir(parents=True)
         resolved_config = compose_paper_config(
-            [*cell.command().split()[4:], *_deployment_overrides()]
+            [
+                *cell.command().split()[4:],
+                f"experiment.asset_manifest_hash={TEST_ASSET_MANIFEST_HASH}",
+                *_deployment_overrides(),
+            ]
         )
         resolved = asdict(resolved_config)
         (run / "manifest.json").write_text(
@@ -111,9 +136,7 @@ def _write_complete_validation_runs(runs: Path) -> dict[str, object]:
                         "tasks": [
                             task.name for task in resolved_config.benchmark.tasks
                         ],
-                        "prompt_template": (
-                            resolved_config.benchmark.prompt_template
-                        ),
+                        "prompt_template": (resolved_config.benchmark.prompt_template),
                         "evaluation_decoding": resolved_config.evaluation.decoding,
                     },
                     "validation": split,
@@ -230,13 +253,7 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
 
     lock_path = tmp_path / "selection.json"
     lock = build_validation_selection_lock(runs, lock_path)
-    main = select_cells(
-        "main",
-        model="qwen3_4b_base",
-        benchmark="official_cl_benchmark_v3",
-        order="order_1",
-        seed=42,
-    )
+    main = _main_cells()
     selected = apply_validation_selection_lock(
         main, lock_path, deployment_identity=DEPLOYMENT_IDENTITY
     )
@@ -279,10 +296,7 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
         override.startswith("experiment.selection_config_hash=")
         for override in ewc.overrides
     )
-    assert (
-        f'experiment.validation_split_hash="{split["split_hash"]}"'
-        in ewc.overrides
-    )
+    assert f'experiment.validation_split_hash="{split["split_hash"]}"' in ewc.overrides
     assert 'experiment.deployment_commit="' + "1" * 40 + '"' in ewc.overrides
     assert any(
         override.startswith("experiment.selection_lock_hash=")
@@ -300,13 +314,7 @@ def test_validation_results_build_a_lock_and_apply_selected_main_overrides(
 def test_main_selection_lock_rejects_missing_or_incomplete_files(
     tmp_path: Path,
 ) -> None:
-    cells = select_cells(
-        "main",
-        model="qwen3_4b_base",
-        benchmark="official_cl_benchmark_v3",
-        order="order_1",
-        seed=42,
-    )
+    cells = _main_cells()
     with pytest.raises(FileNotFoundError, match="selection lock"):
         apply_validation_selection_lock(
             cells,
@@ -328,13 +336,7 @@ def test_selection_lock_rejects_tampered_scores_even_if_rehashed(
     _write_complete_validation_runs(runs)
     lock_path = tmp_path / "selection.json"
     lock = build_validation_selection_lock(runs, lock_path)
-    cells = select_cells(
-        "main",
-        model="qwen3_4b_base",
-        benchmark="official_cl_benchmark_v3",
-        order="order_1",
-        seed=42,
-    )
+    cells = _main_cells()
 
     scores = [list(item) for item in lock["methods"]["ewc"]["scores"]]
     scores[0][1] = 99.0
@@ -390,13 +392,7 @@ def test_main_selection_lock_rejects_protocol_and_deployment_mismatches(
     _write_complete_validation_runs(runs)
     lock_path = tmp_path / "selection.json"
     lock = build_validation_selection_lock(runs, lock_path)
-    cells = select_cells(
-        "main",
-        model="qwen3_4b_base",
-        benchmark="official_cl_benchmark_v3",
-        order="order_1",
-        seed=42,
-    )
+    cells = _main_cells()
 
     lock["benchmark"] = "standard_cl_4"
     _seal_selection_lock(lock)

@@ -1,6 +1,18 @@
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
+REQUIRED_REPORTS = (
+    "reports/protocol/standard_cl_protocol_matrix.md",
+    "reports/faithful_standard_cl_gate_en.md",
+    "reports/faithful_standard_cl_gate_zh.md",
+    "reports/baseline_fidelity/olora.md",
+)
+pytestmark = pytest.mark.skipif(
+    any(not (REPO_ROOT / path).is_file() for path in REQUIRED_REPORTS),
+    reason="generated reports are intentionally excluded from the source release",
+)
 
 
 def _report(path: str) -> str:
@@ -8,15 +20,7 @@ def _report(path: str) -> str:
 
 
 def test_v3_release_gate_reports_invalid_outputs_without_requiring_zero() -> None:
-    reports = "\n".join(
-        _report(path)
-        for path in (
-            "reports/protocol/standard_cl_protocol_matrix.md",
-            "reports/faithful_standard_cl_gate_en.md",
-            "reports/faithful_standard_cl_gate_zh.md",
-            "reports/baseline_fidelity/olora.md",
-        )
-    )
+    reports = "\n".join(_report(path) for path in REQUIRED_REPORTS)
 
     assert "zero-illegal release" not in reports.casefold()
     assert "hard-zero release" not in reports.casefold()
